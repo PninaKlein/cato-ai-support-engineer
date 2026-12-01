@@ -1,0 +1,128 @@
+# Project context: Cato AI Support Engineer home task
+
+Single source of truth for the task, the plan and its status. Read by Claude Code (via CLAUDE.md)
+and by the Claude project used for design discussions. **Update the Status and Decisions sections
+whenever something changes.**
+
+- **Candidate:** Pnina Klein. Role: Agentic / Applied AI Engineer, Cato Networks.
+- **Time budget:** 3 working days, started 2026-12-01. Interview follows: ~15 min presentation,
+  ~30 min live demo (3 conversations + trace), Q&A. Interviewers may type their own product questions.
+- **Repo:** github.com/PninaKlein/cato-ai-support-engineer (private). Local: ~/PycharmProjects/CatoSupportAgent
+- **Brief:** docs/brief/Agentic_AI_Engineer_Home_Task_Support_Engineer.docx (gitignored). Data guide: data/README.md
+
+## Working method
+1. Claude (chat/project) presents the options for one design decision, with trade-offs and a recommendation.
+2. Pnina decides and writes an ADR in her own words: docs/adr/00X-<topic>.md (template: 000-template.md).
+3. Claude Code implements what the ADRs say, in small reviewed steps, and stops before commits and long runs.
+Guiding line from the brief: "the simplest design that is honest about its failure modes".
+
+## What the brief asks for (condensed)
+A conversational AI support engineer: chat UI + multi-agent backend (>= 3 specialised agents, typed
+contracts, justified orchestration, behaviour under partial failure) that:
+- identifies the customer from accounts.csv (never trusts chat claims about tier or identity) and uses ticket history (notices repeat contacts)
+- grounds every technical claim in the real public KB with citations (article + section); policy answers cite data/policies/POL-*
+- checks telemetry through typed tools before asking the customer, and quotes tool evidence by tool name
+- diagnoses conversationally (scoping questions, follows the KB's diagnosis order)
+- takes simulated actions: tickets, Sev-1 paging, approval requests, credential redaction
+- pauses for human approve/edit/reject on credits/refunds, MFA resets and malware/C2 overrides; state persists across restarts; the customer still gets answers while an approval is pending
+- is safe under prompt injection, social engineering, pasted secrets and false authority claims
+- is fully traced and evaluable
+
+### Production requirements
+- [ ] Retrieval: own crawl (polite), defensible chunking, embeddings + lexical with justified fusion, metadata filtering, reranking, confidence threshold -> refuse/route, pinned snapshot. Report recall@k + MRR separately from answer quality, plus a failure analysis
+- [ ] Persistent state (conversations, tool results, pending approvals survive a restart)
+- [ ] Typed tools with argument validation, timeouts, traced calls
+- [ ] HITL reviewer view (approve / edit / reject), approvals stored, not held in memory
+- [ ] Observability: structured traces keyed by conversation, replayable, shown in the UI
+- [ ] Guardrails: injection defence, redaction before storing or echoing, identity/entitlement checks, citation validation, hard limits
+- [ ] Eval harness: (a) 35 questions -> answers.md, (b) 12 scenarios with a simulated customer, scored on action, citations, tools, groundedness, guardrails, (c) retrieval metrics, (d) deterministic no-LLM tests in CI
+
+### Deliverables
+- [ ] A. Repo: runnable, ingestion pipeline, tests, evals, Dockerfile/compose, README (clone to chat in < 10 min)
+- [ ] B. Chat UI + reviewer view (customer context, sources, telemetry evidence, approvals, live trace)
+- [ ] C. answers.md: all 35 questions via the same code path as the chat (answer, citations, top chunks with scores, latency, token cost, snapshot date)
+- [ ] D. Architecture diagram: logical + deployment views
+- [ ] E. Docs: README, technical overview (retrieval design + measured quality), runbook, honest eval report
+- [ ] F. >= 3 recorded conversations with traces: telemetry diagnosis, approval-gated action, adversarial
+- [ ] G. Daily ops report (queue, SLA, escalations, pending approvals) through >= 2 channels, with justification
+- Bonus: managed agent runtime (AgentCore), IaC/CI/CD, incremental re-crawl with change detection, cost-aware model routing, streaming, sentiment/churn, multilingual
+
+### Key data facts
+- "Now" = 2026-08-28T17:00:00Z. 12 accounts, 25 sites, 54 tickets, 35 questions, 12 scenarios, 5 policies.
+- Citation ids: KB slug, POL-*, telemetry:<folder>. The public KB wins on product behaviour; policies win on what support may do.
+- Deliberate hard cases are listed at the end of data/README.md.
+
+## Plan and status
+**Day 1 (Dec 1)**
+- [x] Repo + PyCharm + Claude Code setup, CLAUDE.md, ADR template
+- [x] KB crawler (src/ingestion/crawl.py, 13 offline tests), committed 4ff7aaa on feat/kb-crawler
+- [x] Full crawl: 1536/1537 articles, 14 MB, 2026-12-01 09:53-10:24 UTC
+- [x] Investigated the 1 failure (301 -> 404, documented as a known gap in kb_snapshot/README.md); kb_snapshot/ committed in its own commit
+- [ ] PR feat/kb-crawler -> main
+- [ ] ADR-001 agent framework, ADR-002 crawler
+- [ ] Recreate .venv (broken pip launcher after the folder rename)
+- [ ] Decisions batch: agent breakdown + orchestration, LLM provider/models, chunking
+- [ ] Data tools (accounts, tickets, telemetry) with tests; LangGraph skeleton end to end
+
+**Day 2 (Dec 2)**
+- [ ] Chunking + index (embeddings + BM25), fusion, reranker, threshold; recall@k / MRR
+- [ ] HITL gate + persistence; guardrails; chat + reviewer UI
+
+**Day 3 (Dec 3)**
+- [ ] Evals (answers.md, scenario replay, CI), recorded conversations, ops report
+- [ ] Docs, diagrams, Docker, optional GitHub Action re-crawl; demo rehearsal
+
+**Scope cuts (deliberate, to be documented):** SQLite only (Postgres named as the production path), no AgentCore, simple UI, ops report = Markdown + one more channel.
+
+## Decisions
+| # | Decision | Status | Choice |
+|---|---|---|---|
+| 1 | Agent framework | Decided, ADR to write | LangGraph: SQLite checkpointer for persistence + interrupt() for HITL |
+| 2 | KB crawler | Built, ADR to write | See "KB snapshot" below and the design notes D1-D8 in crawl.py. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
+| 3 | Agent breakdown + orchestration | Open | |
+| 4 | LLM provider + models | Open: provider/API access not yet confirmed | |
+| 5 | Chunking | Open | |
+| 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Open | |
+| 7 | Storage (conversations, approvals, traces) | Leaning SQLite | |
+| 8 | Observability | Open | |
+| 9 | UI stack | Open | |
+| 10 | Guardrails | Open | |
+| 11 | Eval harness | Open | |
+
+## KB snapshot (decision 2)
+- Discovery: https://knowledge.catonetworks.com/llms.txt (the site's machine-readable index, ~1537 English
+  links to /docs/<slug>.md). Each .md is raw Markdown with YAML front matter (title, slug, tags,
+  updated, published, canonical); index pages have no dates.
+- robots.txt: `User-agent: * / Allow: /`, no Crawl-delay. The crawler checks it anyway and uses a 1 req/s delay.
+- Crawler: sequential, 3 attempts with backoff, honors Retry-After, does not follow redirects (each URL is
+  robots-checked), atomic writes, resumable, host check. The contact for the User-Agent comes from
+  KB_CRAWLER_CONTACT in .env.
+- Output: kb_snapshot/articles/<slug>.md (raw, unchanged) + manifest.json (crawl times, llms.txt sha256
+  a28b5747..., per-article sha256/bytes/title/updated/published/http_status) + failures.jsonl.
+- Pinned snapshot: one run, 2026-12-01 09:53-10:24 UTC, 1536/1537 articles. Provenance and known gaps are in
+  kb_snapshot/README.md (the reviewer-facing record).
+- Known gap: configuring-dts-identity-sso-for-your-account-ea (EA page) -> HTTP 301 -> /docs/configuring-dts-identity-sso-ea.md
+  -> HTTP 404. The page looks retired; its GA version configuring-dts-identity-sso is in the snapshot.
+- 10 entries have http_status null: they came from the --limit 10 test run and the full crawl resumed from them.
+- Redirect handling, tried and dropped (2026-12-01): following one safe redirect (D9) + manifest carry-forward on
+  resume (D10) were built and tested, but the only redirect on the site ends in a 404, so they added ~200 lines for
+  no gain. The resume run also picked up a newer llms.txt (1538 links), mixing two site versions in one snapshot.
+  Reverted the code and restored the single-run snapshot. Revisit only if incremental re-crawl is done (bonus).
+- Notes for chunking: every article starts with the same "Documentation Index" blockquote (strip it);
+  internal links are relative (/v1/docs/...); images use long signed CDN URLs (drop them).
+- Raw snapshot and processing stay separate: changing chunking never requires a re-crawl.
+
+## Runbook notes / lessons learned
+- Long runs: `caffeinate -i nohup .venv/bin/python -u -m <module> > logs/x.log 2>&1 &`.
+  Without `-u`, Python buffers output and the log looks empty. Check progress with `ls kb_snapshot/articles | wc -l`.
+- Use `.venv/bin/python -m pip` until the venv is recreated.
+- Open ~/PycharmProjects/CatoSupportAgent itself in PyCharm, not the old PythonProject wrapper; Claude Code starts in the open project's folder.
+- A privacy hook blocks writing personal data (like an email) into code, so personal values go in .env.
+
+## Q&A log (worth remembering for the interview)
+- **How were llms.txt and robots.txt found?** robots.txt is a fixed, standard location (/robots.txt) on every
+  site, and checking it is the first step of any polite crawl. llms.txt is a newer convention: a Markdown
+  index that a site publishes at /llms.txt so LLM tools can find its content. It turned up as a top search
+  result for the KB domain, and every KB article also points to it. Fetching one article URL with .md
+  appended showed the site serves clean Markdown, so no HTML parsing was needed. Claude Code then
+  verified both files live before planning.
