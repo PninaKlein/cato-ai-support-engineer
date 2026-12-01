@@ -1,0 +1,3 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["llm: calls a real LLM API (deselect with -m \"not llm\")"]

@@ -1,5 +1,7 @@
 # ADR-XXX: <decision title>
 
+<!-- ADRs: half a page max. -->
+
 - **Status:** Accepted
 - **Date:** YYYY-MM-DD
 

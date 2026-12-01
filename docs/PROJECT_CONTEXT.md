@@ -58,8 +58,9 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [x] KB crawler (src/ingestion/crawl.py, 13 offline tests), committed 4ff7aaa on feat/kb-crawler
 - [x] Full crawl: 1536/1537 articles, 14 MB, 2026-12-01 09:53-10:24 UTC
 - [x] Investigated the 1 failure (301 -> 404, documented as a known gap in kb_snapshot/README.md); kb_snapshot/ committed in its own commit
-- [ ] PR feat/kb-crawler -> main
-- [ ] ADR-001 agent framework, ADR-002 crawler
+- [x] PR #1 feat/kb-crawler -> main, merged
+- [x] ADR-002 KB ingestion (docs/adr/002-kb-ingestion.md)
+- [ ] Remaining ADRs: ADR-001 agent framework, then one per decision below
 - [ ] Recreate .venv (broken pip launcher after the folder rename)
 - [ ] Decisions batch: agent breakdown + orchestration, LLM provider/models, chunking
 - [ ] Data tools (accounts, tickets, telemetry) with tests; LangGraph skeleton end to end
@@ -72,13 +73,18 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [ ] Evals (answers.md, scenario replay, CI), recorded conversations, ops report
 - [ ] Docs, diagrams, Docker, optional GitHub Action re-crawl; demo rehearsal
 
+**Before submission**
+- [ ] Remove docs/PROJECT_CONTEXT.md from the repo
+- [ ] Check that README.md is complete
+- [ ] Delete stale branches (local and remote)
+
 **Scope cuts (deliberate, to be documented):** SQLite only (Postgres named as the production path), no AgentCore, simple UI, ops report = Markdown + one more channel.
 
 ## Decisions
 | # | Decision | Status | Choice |
 |---|---|---|---|
 | 1 | Agent framework | Decided, ADR to write | LangGraph: SQLite checkpointer for persistence + interrupt() for HITL |
-| 2 | KB crawler | Built, ADR to write | See "KB snapshot" below and the design notes D1-D8 in crawl.py. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
+| 2 | KB crawler | Done: ADR-002 | docs/adr/002-kb-ingestion.md (D1-D8); see "KB snapshot" below. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
 | 3 | Agent breakdown + orchestration | Open | |
 | 4 | LLM provider + models | Open: provider/API access not yet confirmed | |
 | 5 | Chunking | Open | |
