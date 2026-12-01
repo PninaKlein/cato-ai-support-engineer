@@ -25,5 +25,5 @@ The full brief is in docs/brief/ (not committed). Data bundle is in data/ (see d
 - Other choices: see docs/adr/.
 
 ## Commands
-- Install: `pip install -e ".[dev]"`
+- Install: `pip install -r requirements.txt`
 - Tests (no LLM needed): `pytest -m "not llm"`
