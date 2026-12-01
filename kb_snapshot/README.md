@@ -5,8 +5,7 @@ used as the only source for retrieval. Nothing here is edited by hand: each arti
 raw Markdown exactly as the site served it.
 
 ## How it was made
-- Command: `python -m src.ingestion.crawl` (see the design notes D1-D8 at the top of
-  `src/ingestion/crawl.py`).
+- Command: `python -m src.ingestion.crawl` (design: `docs/adr/002-kb-ingestion.md`).
 - Crawl: 2026-12-01 09:53:14Z to 10:24:04Z (UTC), one sequential run, 1 request per second,
   robots.txt checked (it allows everything), User-Agent `CatoHomeTaskKBCrawler/1.0` with a
   contact address.

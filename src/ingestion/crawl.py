@@ -1,46 +1,8 @@
 """Polite, resumable crawler for Cato's public knowledge base.
 
-Run:  python -m src.ingestion.crawl [--limit N] [--out DIR]
-
-Discovers English articles from https://knowledge.catonetworks.com/llms.txt, fetches each
-raw Markdown file sequentially, stores it byte-for-byte under <out>/articles/<slug>.md and
-writes <out>/manifest.json. Failures are appended to <out>/failures.jsonl.
-
-The User-Agent is "CatoHomeTaskKBCrawler/1.0 (+mailto:<contact>)". <contact> comes from
-the KB_CRAWLER_CONTACT environment variable (or the same key in the gitignored .env), so no
-personal address is committed. The crawl refuses to start without it.
-
-Design notes (approved decisions; referenced as D1..D8)
--------------------------------------------------------
-D1  Slug = the URL filename stem (/docs/<slug>.md), not the front-matter `slug`. Resume
-    needs a filename known *before* downloading. The `[^/]+` path filter makes path
-    traversal impossible.
-D2  Host check: besides the path regex, the URL host must be knowledge.catonetworks.com,
-    so an off-site link in llms.txt is never followed.
-D3  Atomic writes: articles (and the manifest) are written to `<name>.tmp` and then
-    os.replace()d into place. A crash mid-write never leaves a truncated file that a
-    resume would mistake for a complete one.
-D4  Title fallback: if the front matter has no `title`, use the llms.txt link text.
-    YAML dates/datetimes in `updated`/`published` are serialised as ISO strings.
-D5  "Empty leading block": if a file starts with an empty `---`/`---` block, skip it and
-    parse the real block right after it (if there is one). A non-dict YAML result -> {}.
-    A UTF-8 BOM is stripped and CRLF line endings are normalised before parsing.
-D6  failures.jsonl is history across runs (append-only); manifest `failure_count` counts
-    only this run. A failed article has no file on disk, so a re-run retries it.
-D7  Exit codes: 0 = crawl completed (even with per-article failures); 2 = robots.txt
-    disallows /docs/ (or llms.txt); 1 = robots.txt or llms.txt could not be fetched
-    (or no contact configured). A robots.txt 404 means "allow all" (standard behaviour).
-D8  Progress is printed every 50 articles and once more at the end. ETA = average time per
-    processed article so far x articles remaining.
-
-Other behaviour worth knowing:
-- Polite delay (Crawl-delay or 1s) is enforced before *every* request, including
-  robots.txt, llms.txt and retries.
-- Up to 3 attempts. Retry on 429, 5xx, timeouts and transport errors. Backoff 2s, 4s;
-  a Retry-After header (seconds or HTTP-date) overrides it, capped at 60s.
-- Redirects are not followed (a 3xx is recorded as a failure), so we never land on a
-  URL that wasn't checked against robots.txt.
-"""
+Fetches every English article listed in llms.txt into <out>/articles/<slug>.md and writes
+manifest.json and failures.jsonl. Run: python -m src.ingestion.crawl [--limit N] [--out DIR]
+Design decisions (D1-D8): docs/adr/002-kb-ingestion.md"""
 
 from __future__ import annotations
 

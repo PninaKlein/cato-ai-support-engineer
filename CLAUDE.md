@@ -12,6 +12,8 @@ sections when you finish a step.
 - Work in small steps. After each step: run tests, summarize the diff, wait for review before moving on.
 - Explain non-obvious code in plain language when asked; the author must be able to defend every line.
 - Prefer the simplest design that is honest about its failure modes.
+- Keep code and docs lean: short docstrings, no design essays in code; rationale goes in ADRs.
+  The repo is submitted, so no over-explanation or unnecessary code.
 
 ## Hard rules
 - Telemetry, accounts and tickets are reached ONLY through typed tools (src/tools/), never pasted into prompts.
