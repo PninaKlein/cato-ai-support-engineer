@@ -64,8 +64,9 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [ ] Remaining ADRs: one per open decision below
 - [ ] Recreate .venv (broken pip launcher after the folder rename)
 - [x] Decisions batch 1: framework, LLM provider, orchestration (ADR-001, 003, 004)
-- [ ] Decisions batch 2: chunking, retrieval, storage + traces
-- [ ] Decisions batch 3: guardrails, UI, ops report, evals
+- [x] Decisions batch 2: chunking, retrieval, storage, traces (ADR-005 to 008)
+- [ ] Decisions batch 3 (next): guardrails, UI, ops report, evals. Note: secrets must be redacted before
+  the graph runs, because the checkpointer stores the graph input.
 - [ ] Data tools (accounts, tickets, telemetry) with tests; LangGraph skeleton end to end
 
 **Day 2 (Dec 2)**
@@ -90,10 +91,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
 | 2 | KB crawler | Done: ADR-002 | docs/adr/002-kb-ingestion.md (D1-D8); see "KB snapshot" below. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
 | 3 | Agent breakdown + orchestration | Decided: ADR-003 | Fixed pipeline guardrail_in → triage → (diagnostics ‖ knowledge) → resolution → guardrail_out; approvals run as their own graph so the chat continues |
 | 4 | LLM provider + models | Decided: ADR-004 | Gemini Flash-Lite (free tier), Groq gpt-oss-120b fallback on rate limits, behind one get_llm() |
-| 5 | Chunking | Open | |
-| 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Open | |
-| 7 | Storage (conversations, approvals, traces) | Leaning SQLite | |
-| 8 | Observability | Open | |
+| 5 | Chunking | Decided: ADR-005 | H2/H3 sections (merge < ~50 tokens, split > ~400), `title > section` prefix, slug/section/url metadata; policies too |
+| 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Decided: ADR-006 | Qdrant (embedded) bge-small dense + BM25 sparse, RRF top 20, MiniLM cross-encoder top 5, refusal threshold tuned on the 35 questions |
+| 7 | Storage (conversations, approvals, traces) | Decided: ADR-007 | One SQLite file: LangGraph checkpointer + `approvals` + `tickets_created` tables |
+| 8 | Observability | Decided: ADR-008 | Own `traces` table in the same SQLite file via one `trace()` helper; LangSmith optional, off by default |
 | 9 | UI stack | Open | |
 | 10 | Guardrails | Open | |
 | 11 | Eval harness | Open | |
