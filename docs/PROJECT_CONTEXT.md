@@ -65,10 +65,9 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [ ] Recreate .venv (broken pip launcher after the folder rename)
 - [x] Decisions batch 1: framework, LLM provider, orchestration (ADR-001, 003, 004)
 - [x] Decisions batch 2: chunking, retrieval, storage, traces (ADR-005 to 008)
-- [ ] Decisions batch 3 (next): guardrails, UI, ops report, evals. Note: secrets must be redacted before
-  the graph runs, because the checkpointer stores the graph input. Also: trace() has `TODO(ADR-010): redact here`;
-  get_account / find_account_by_email return registered_admin_contact, which must never reach the customer
-  (block in guardrail_out, or keep it out of LLM context).
+- [x] Decisions batch 3: UI, guardrails, evals, ops report (ADR-009 to 012). Former batch-3 notes are covered by
+  ADR-010: secrets redacted in run_turn() before the graph runs and again in trace() (`TODO(ADR-010)`);
+  registered_admin_contact never reaches the LLM context or the customer.
 - [x] Data tools (src/tools/, src/config.py, src/storage.py): 10 read-only typed tools, tenant-scoped by
   customer_id, ToolResult errors (invalid_args / not_found / no_data / timeout / internal), timeout, one trace
   row per call. 54 offline tests.
@@ -100,9 +99,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
 | 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Decided: ADR-006 | Qdrant (embedded) bge-small dense + BM25 sparse, RRF top 20, MiniLM cross-encoder top 5, refusal threshold tuned on the 35 questions |
 | 7 | Storage (conversations, approvals, traces) | Decided: ADR-007 | One SQLite file: LangGraph checkpointer + `approvals` + `tickets_created` tables |
 | 8 | Observability | Decided: ADR-008 | Own `traces` table in the same SQLite file via one `trace()` helper; LangSmith optional, off by default |
-| 9 | UI stack | Open | |
-| 10 | Guardrails | Open | |
-| 11 | Eval harness | Open | |
+| 9 | UI stack | Decided: ADR-009 | One Streamlit app (Chat + Reviewer pages), both calling the same run_turn() |
+| 10 | Guardrails | Decided: ADR-010 | Deterministic: redaction before the graph and in trace(), injection flags + delimited untrusted text, identity from accounts.csv, citation check, approval-gated actions |
+| 11 | Eval harness | Decided: ADR-011 | Scripted customer replay + rule scoring + LLM judge; recall@5/MRR on own gold labels; no-LLM tests in CI |
+| 12 | Ops report | Decided: ADR-012 | One function writes reports/ops-<date>.md and renders the same on the Reviewer page |
 
 ## KB snapshot (decision 2)
 - Discovery: https://knowledge.catonetworks.com/llms.txt (the site's machine-readable index, ~1537 English
