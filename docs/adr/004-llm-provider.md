@@ -1,0 +1,23 @@
+# ADR-004: LLM provider and models
+
+- **Status:** Accepted
+- **Date:** 2026-12-02
+
+## Context
+Budget is zero: the project must run on free tiers. A full eval run is about 170 LLM calls.
+
+## Options considered
+1. **Gemini Flash-Lite free tier, Groq `gpt-oss-120b` as fallback**: about 500 requests/day, good structured output / prompts may be used for training.
+2. **Groq only**: very fast / about 200k tokens/day, cut to 100 requests/day from 2026-12-14.
+3. **Gemini Flash**: stronger / only about 20 requests/day free.
+4. **Local Ollama**: unlimited, offline / slower, weaker structured output.
+
+## Decision
+Gemini Flash-Lite as primary, Groq `gpt-oss-120b` as automatic fallback on rate-limit errors, behind one `get_llm()` function chosen by config. Embeddings and reranker run locally (retrieval ADR, decision batch 2).
+
+## Why
+- The only free option with enough daily quota for development, a full eval run and the demo; good at structured (pydantic) output, and fallback keeps the demo alive on a 429.
+- Training-use caveat is acceptable: all data is public or synthetic.
+
+## Consequences
+Free limits change and are low, so evals run in batches. Production would use a paid model with cost-aware routing.

@@ -8,9 +8,9 @@ The brief requires our own polite crawl of the public Cato KB and a pinned, repr
 snapshot (date + content hashes) committed with the repo.
 
 ## Options considered
-1. **llms.txt index + raw `/docs/<slug>.md` files**: the site publishes both; clean Markdown with
-   YAML front matter, so no HTML parsing. Depends on the site keeping llms.txt current.
-2. **HTML crawl + HTML-to-Markdown conversion**: works on any site, but noisier text, more code.
+1. **llms.txt index + raw `/docs/<slug>.md` files**: clean Markdown with YAML front matter, no HTML
+   parsing / depends on the site keeping llms.txt current.
+2. **HTML crawl + HTML-to-Markdown conversion**: works on any site / noisier text, more code.
 
 ## Decision
 Option 1: a sequential crawler (`src/ingestion/crawl.py`) that stores articles byte-for-byte and

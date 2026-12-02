@@ -26,6 +26,7 @@ sections when you finish a step.
 
 ## Stack
 - Python 3.12, LangGraph (SQLite checkpointer), pydantic for all agent/tool contracts, pytest.
+- LLM: Gemini Flash-Lite (free tier), fallback Groq gpt-oss-120b (ADR-004).
 - Other choices: see docs/adr/.
 
 ## Commands
