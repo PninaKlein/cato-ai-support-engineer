@@ -12,3 +12,7 @@ One decision per ADR, half a page max (template: `000-template.md`).
 | [006](006-retrieval.md) | Retrieval: Qdrant hybrid (bge-small + BM25, RRF), cross-encoder rerank, refusal threshold | Accepted |
 | [007](007-storage.md) | Storage: one SQLite file (checkpointer, approvals, created tickets) | Accepted |
 | [008](008-observability.md) | Observability: own traces table, optional LangSmith | Accepted |
+| [009](009-ui.md) | UI: one Streamlit app, Chat and Reviewer pages, shared `run_turn()` | Accepted |
+| [010](010-guardrails.md) | Guardrails: deterministic redaction, injection checks, data-based identity, citation check, hard limits | Accepted |
+| [011](011-evals.md) | Evals: scripted customer, rule scoring + LLM judge, retrieval metrics, CI | Accepted |
+| [012](012-ops-report.md) | Ops report: Markdown file + Reviewer page | Accepted |
