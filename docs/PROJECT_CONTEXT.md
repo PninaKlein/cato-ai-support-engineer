@@ -66,8 +66,13 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [x] Decisions batch 1: framework, LLM provider, orchestration (ADR-001, 003, 004)
 - [x] Decisions batch 2: chunking, retrieval, storage, traces (ADR-005 to 008)
 - [ ] Decisions batch 3 (next): guardrails, UI, ops report, evals. Note: secrets must be redacted before
-  the graph runs, because the checkpointer stores the graph input.
-- [ ] Data tools (accounts, tickets, telemetry) with tests; LangGraph skeleton end to end
+  the graph runs, because the checkpointer stores the graph input. Also: trace() has `TODO(ADR-010): redact here`;
+  get_account / find_account_by_email return registered_admin_contact, which must never reach the customer
+  (block in guardrail_out, or keep it out of LLM context).
+- [x] Data tools (src/tools/, src/config.py, src/storage.py): 10 read-only typed tools, tenant-scoped by
+  customer_id, ToolResult errors (invalid_args / not_found / no_data / timeout / internal), timeout, one trace
+  row per call. 54 offline tests.
+- [ ] LangGraph skeleton end to end
 
 **Day 2 (Dec 2)**
 - [ ] Chunking + index (embeddings + BM25), fusion, reranker, threshold; recall@k / MRR
@@ -130,6 +135,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - A privacy hook blocks writing personal data (like an email) into code, so personal values go in .env.
 
 ## Q&A log (worth remembering for the interview)
+- **Why do the tools take customer_id?** Tenant scoping in the tool layer: even a fooled LLM can't read another
+  customer's site, because the tool won't return it. The error is the same as for a site that doesn't exist.
+- **Why are some tool fields untyped?** The status/client files differ per scenario. Shared fields are typed;
+  scenario-specific evidence (e.g. static_ranges_overriding, psk_last_changed) passes through instead of being dropped.
 - **How were llms.txt and robots.txt found?** robots.txt is a fixed, standard location (/robots.txt) on every
   site, and checking it is the first step of any polite crawl. llms.txt is a newer convention: a Markdown
   index that a site publishes at /llms.txt so LLM tools can find its content. It turned up as a top search
