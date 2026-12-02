@@ -60,9 +60,12 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [x] Investigated the 1 failure (301 -> 404, documented as a known gap in kb_snapshot/README.md); kb_snapshot/ committed in its own commit
 - [x] PR #1 feat/kb-crawler -> main, merged
 - [x] ADR-002 KB ingestion (docs/adr/002-kb-ingestion.md)
-- [ ] Remaining ADRs: ADR-001 agent framework, then one per decision below
+- [x] ADR-001 agent framework
+- [ ] Remaining ADRs: one per open decision below
 - [ ] Recreate .venv (broken pip launcher after the folder rename)
-- [ ] Decisions batch: agent breakdown + orchestration, LLM provider/models, chunking
+- [x] Decisions batch 1: framework, LLM provider, orchestration (ADR-001, 003, 004)
+- [ ] Decisions batch 2: chunking, retrieval, storage + traces
+- [ ] Decisions batch 3: guardrails, UI, ops report, evals
 - [ ] Data tools (accounts, tickets, telemetry) with tests; LangGraph skeleton end to end
 
 **Day 2 (Dec 2)**
@@ -78,15 +81,15 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [ ] Check that README.md is complete
 - [ ] Delete stale branches (local and remote)
 
-**Scope cuts (deliberate, to be documented):** SQLite only (Postgres named as the production path), no AgentCore, simple UI, ops report = Markdown + one more channel.
+**Scope cuts (deliberate, to be documented):** SQLite only (Postgres named as the production path), no AgentCore, simple UI, ops report = Markdown + one more channel, free-tier LLMs only (ADR-004), at most 2 LLM calls per turn (ADR-003).
 
 ## Decisions
 | # | Decision | Status | Choice |
 |---|---|---|---|
-| 1 | Agent framework | Decided, ADR to write | LangGraph: SQLite checkpointer for persistence + interrupt() for HITL |
+| 1 | Agent framework | Decided: ADR-001 | LangGraph with SQLite checkpointer (thread_id = conversation id); interrupt() for HITL |
 | 2 | KB crawler | Done: ADR-002 | docs/adr/002-kb-ingestion.md (D1-D8); see "KB snapshot" below. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
-| 3 | Agent breakdown + orchestration | Open | |
-| 4 | LLM provider + models | Open: provider/API access not yet confirmed | |
+| 3 | Agent breakdown + orchestration | Decided: ADR-003 | Fixed pipeline guardrail_in → triage → (diagnostics ‖ knowledge) → resolution → guardrail_out; approvals run as their own graph so the chat continues |
+| 4 | LLM provider + models | Decided: ADR-004 | Gemini Flash-Lite (free tier), Groq gpt-oss-120b fallback on rate limits, behind one get_llm() |
 | 5 | Chunking | Open | |
 | 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Open | |
 | 7 | Storage (conversations, approvals, traces) | Leaning SQLite | |
