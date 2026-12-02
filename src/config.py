@@ -16,3 +16,10 @@ DB_PATH = ROOT / "var" / "cato.sqlite"
 
 TOOL_TIMEOUT_S = 5.0
 MAX_EVENTS = 50
+
+GEMINI_MODEL = "gemini-3.5-flash-lite"  # ADR-004 primary
+GROQ_MODEL = "openai/gpt-oss-120b"  # ADR-004 fallback on rate limits
+LLM_TEMPERATURE = 0.0
+LLM_TIMEOUT_S = 30.0
+
+DIAG_EVENTS_WINDOW_H = 168  # how far back diagnostics reads events

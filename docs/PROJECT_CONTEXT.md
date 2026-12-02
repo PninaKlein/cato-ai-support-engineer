@@ -71,7 +71,11 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [x] Data tools (src/tools/, src/config.py, src/storage.py): 10 read-only typed tools, tenant-scoped by
   customer_id, ToolResult errors (invalid_args / not_found / no_data / timeout / internal), timeout, one trace
   row per call. 54 offline tests.
-- [ ] LangGraph skeleton end to end
+- [x] LangGraph skeleton end to end (src/llm.py, src/agents/, src/graph.py, `python -m src.chat`): six ADR-003
+  nodes, one trace row each, run_turn() as the single entry point. Models: gemini-3.5-flash-lite, fallback
+  openai/gpt-oss-120b on rate limits only. SC-01 live run: routing/P2/S-1007-01, the reply cites bgp_status +
+  events and finds the timer mismatch; it misses routes 1024/1024 until the KB is wired in. Knowledge returns
+  `not_built`; redaction/injection flags are `TODO(ADR-010)`. 66 offline tests.
 
 **Day 2 (Dec 2)**
 - [ ] Chunking + index (embeddings + BM25), fusion, reranker, threshold; recall@k / MRR
