@@ -78,7 +78,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
   `not_built`; redaction/injection flags are `TODO(ADR-010)`. 66 offline tests.
 
 **Day 2 (Dec 2)**
-- [ ] Chunking + index (embeddings + BM25), fusion, reranker, threshold; recall@k / MRR
+- [x] Chunking + index (src/ingestion/chunk.py, build_index.py, src/retrieval.py): 10,687 chunks (12 policy),
+  index/ 20 MB committed, build ~15 min on CPU (M2); fastembed bge-small + BM25, RRF k=60, MiniLM rerank top 5.
+  Embedded Qdrant at var/qdrant is rebuilt only when index/manifest.json changes.
+- [ ] Wire retrieval into the graph; gold labels, recall@5 / MRR, threshold
 - [ ] HITL gate + persistence; guardrails; chat + reviewer UI
 
 **Day 3 (Dec 3)**

@@ -17,6 +17,7 @@ The brief requires embeddings plus lexical retrieval with a justified fusion, re
 - Rerank: local cross-encoder `cross-encoder/ms-marco-MiniLM-L-6-v2` on the fused top 20, keep top 5.
 - Threshold: if the best reranker score is below a cut-off tuned on the 35 questions, the agent says the KB does not cover it and offers a human.
 - Chunks and embeddings are committed; the collection is loaded from them at startup in seconds.
+- Models run via fastembed (ONNX, no torch); the cross-encoder is `Xenova/ms-marco-MiniLM-L-6-v2`, the ONNX export of the same model. RRF uses k = 60.
 
 ## Why
 - RRF combines ranks, so BM25 and cosine scores never need calibrating against each other.

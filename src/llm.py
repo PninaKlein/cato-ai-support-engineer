@@ -3,13 +3,10 @@
 import functools
 import time
 
-from dotenv import load_dotenv
 from langchain_core.exceptions import ModelRateLimitError
 from pydantic import BaseModel
 
 from src import config, storage
-
-load_dotenv(config.ROOT / ".env")
 
 # Only rate limits switch provider; other errors (bad key, bad request) surface as they are.
 RATE_LIMIT_ERRORS = (ModelRateLimitError,)
