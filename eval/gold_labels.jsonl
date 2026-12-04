@@ -1,0 +1,35 @@
+{"question_id": "Q01", "gold": ["socket-mtu-and-dtls-tunnels"], "verified": true, "note":  "reference to question part 1: Overview, line 18, part 2: Behavior for Do Not Fragment (DF) Setting – WAN Interfaces, lines 22–26."}
+{"question_id": "Q02", "gold": ["socket-mtu-and-dtls-tunnels"], "verified": true, "note":  "both parts answered in section \"Socket LAN Ports and Jumbo Frames\" (lines 32–38)"}
+{"question_id": "Q03", "gold": ["socket-mtu-and-dtls-tunnels"], "verified": true, "note":  "both parts answered in section \"MTU Behavior with Multiple Active WAN Links\" (lines 40–48)"}
+{"question_id": "Q04", "gold": ["configuring-bgp-neighbors-for-a-cato-socket", "configuring-bgp-neighbors-for-an-ipsec-connection"], "verified": true, "note": "both parts answered in section \"Advanced BGP Settings\" (lines 37–47 in configuring-bgp-neighbors-for-an-ipsec-connection.md and lines 39–49 in configuring-bgp-neighbors-for-a-cato-socket.md); the text is identical in both articles."}
+{"question_id": "Q05", "gold": ["xops-network-playbook-bgp-prefix-exhaustion"], "verified": true, "note": "route limit (1024) answered in \"Check BGP Status\" (line 40) and reduction methods in \"Step 2 - Reduce the number of advertised routes\" (lines 42–47)"}
+{"question_id": "Q06", "gold": ["working-with-bgp-summary-routes"], "verified": true, "note": "prerequisites answered in \"Prerequisites for Using BGP Summary Routes\" (lines 23–26) and limits in \"Configuring BGP Summary Routes\" (lines 48–51)"}
+{"question_id": "Q07", "gold": ["configuring-bfd-for-bgp-neighbors"], "verified": true, "note": "default timers answered in \"Using BFD for Cloud Interconnect Sites\" (line 53) and \"Using BFD for IPsec Sites\" (line 63), and post-change reset requirement in \"Using BFD for IPsec Sites\" (line 69)"}
+{"question_id": "Q08", "gold": ["configuring-bfd-for-bgp-neighbors"], "verified": true, "note": "both parts answered in section \"Overview\" (lines 19 and 23)"}
+{"question_id": "Q09", "gold": ["xops-network-playbook-bgp-session-disconnected"], "verified": true, "note": "route table view answered in \"Showing BGP routes\" (lines 48–50) and \"Ensuring all prefixes received\" (lines 125–127); disconnect reason view answered in \"Clarify BGP Session Disconnection Reason\" (lines 67–69)"}
+{"question_id": "Q10", "gold": ["xops-network-playbook-ipsec-phase2-failure", "ipsec-site-connectivity-troubleshooting"], "verified": true, "note": "part 1 answered in \"IPsec Site Connectivity Troubleshooting\" under \"NO_PROPOSAL_CHOSEN\" (lines 90–92); part 2 answered in \"XOps Network Playbook - IPsec Phase2 Failure\" under \"No Proposal Chosen\" (lines 48–49). both explain NO_PROPOSAL_CHOSEN"}
+{"question_id": "Q11", "gold": ["xops-network-playbook-ipsec-phase2-failure", "configuring-ipsec-ikev2-sites", "working-with-advanced-configuration-for-the-account"], "verified": true, "note": "same single-TS text in all three; both parts answered in \"working-with-advanced-configuration-for-the-account.md\" under \"IKEv2 Sites Sending a Single TS per Payload\" (lines 94–98; menu path in lines 23–28), and also covered in \"xops-network-playbook-ipsec-phase2-failure.md\" (lines 61–65) and \"configuring-ipsec-ikev2-sites.md\" (lines 171–175)"}
+{"question_id": "Q12", "gold": ["recommendations-for-ipsec-connections", "cato-cloud-thresholds-and-limits"], "verified": true, "note": "same GCM/100 Mbps text in both"}
+{"question_id": "Q13", "gold": ["recommendations-for-ipsec-connections"], "verified": true, "note": "(line 79–81): when cato initiates connection it is much faster" }
+{"question_id": "Q14", "gold": ["cato-ipsec-guide-ikev1-vs-ikev2", "configuring-ipsec-ikev2-sites", "configuring-ipsec-ikev1-sites"], "verified": true, "note": "two-part: PSK 64 chars in the configuring-* articles, Native Range lost in the IKEv1-vs-IKEv2 guide"}
+{"question_id": "Q15", "gold": ["recommendations-for-ipsec-connections"], "verified": true, "note": "93: Azure as initiator sends no DH group (PFS); as responder it accepts one"}
+{"question_id": "Q16", "gold": ["configuring-your-account-to-support-ip-overlapping"], "verified": true, "note": "21–29: Requirements for IP Overlapping, range defined at the end of the paragraph"}
+{"question_id": "Q17", "gold": ["using-an-alternate-udp-port-for-socket-and-client-dtls-traffic"], "verified": true, "note": "UDP ports (line 20-26), prerequisites (line 36-37)"}
+{"question_id": "Q18", "gold": ["performance-troubleshooting-socket-behind-a-third-party-firewall"], "verified": true, "note": "cause (line 18), solution (line 22)"}
+{"question_id": "Q19", "gold": ["what-is-socket-ha"], "verified": true, "note": "under 'Understanding Socket High Availability and Failover' section"}
+{"question_id": "Q20", "gold": ["what-is-socket-ha"], "verified": true, "note": "split-brain condition (line 80), how to recognize (line 82-85), which socket (line 91)"}
+{"question_id": "Q21", "gold": ["what-is-socket-ha"], "verified": true, "note": "line 43-46: same socket type, A B or C"}
+{"question_id": "Q22", "gold": ["manually-activate-socket-ha-failover"], "verified": true, "note": "prerequisites (line 43-48), status (line 40)"}
+{"question_id": "Q23", "gold": ["monitoring-your-site-with-connectivity-events"], "verified": true, "note": "53–55: HA Not Ready conditions · 56: HA Ready after 30 s with one primary and one secondary"}
+{"question_id": "Q24", "gold": ["monitoring-your-site-with-connectivity-events"], "verified": true, "note": " 39: Disconnected after more than 2½ min (active link) · 38: Connected after 30 s connected"}
+{"question_id": "Q25", "gold": ["understanding-acceptable-and-unacceptable-sla-for-sites"], "verified": true}
+{"question_id": "Q26", "gold": ["last-mile-monitoring-probes-and-connectivity"], "verified": true}
+{"question_id": "Q27", "gold": ["xops-network-playbook-link-quality-sla"], "verified": true}
+{"question_id": "Q28", "gold": ["xops-network-playbook-socket-offline-after-upgrade", "socket-upgrade-failure-troubleshooting"], "verified": true, "note": "playbook: 17 min + logs before reboot; troubleshooting: 10 min grace checks"}
+{"question_id": "Q29", "gold": ["connectivity-requirements-for-socket-upgrades"], "verified": true}
+{"question_id": "Q30", "gold": ["best-practices-for-tls-inspection", "configuring-tls-inspection-policy-for-the-account"], "verified": true, "note": "pinning advice in best practices; default OS bypass list in both"}
+{"question_id": "Q31", "gold": ["certificate-warnings-with-blocked-https-websites"], "verified": true}
+{"question_id": "Q32", "gold": ["allowlisting-ips-signatures"], "verified": true}
+{"question_id": "Q33", "gold": ["how-to-configure-a-network-rule-to-egress-traffic"], "verified": true}
+{"question_id": "Q34", "gold": ["how-cato-mfa-and-expiration-mechanism-works"], "verified": true}
+{"question_id": "Q35", "gold": ["xops-network-playbook-scim-provisioning-failed"], "verified": true}
