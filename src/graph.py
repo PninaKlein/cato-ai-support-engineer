@@ -4,12 +4,20 @@ import functools
 import sqlite3
 from pathlib import Path
 
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
-from src import config
+from src import config, guardrails
 from src.agents import nodes
+from src.agents import state as st
 from src.agents.state import TurnResult, TurnState
+from src.ingestion.chunk import Chunk
+from src.retrieval import Hit
+
+# Types stored in conversation checkpoints; anything else is not deserialized (LangGraph msgpack allowlist).
+STATE_TYPES = [st.Message, st.Identity, st.Triage, st.Evidence, st.Diagnostics, st.Knowledge,
+               st.ApprovalRequest, st.Resolution, Hit, Chunk]
 
 
 def build_graph(checkpointer=None):
@@ -30,12 +38,13 @@ def build_graph(checkpointer=None):
 def _graph(db_path: str):
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path, check_same_thread=False)
-    return build_graph(SqliteSaver(conn))
+    serde = JsonPlusSerializer(allowed_msgpack_modules=[(t.__module__, t.__name__) for t in STATE_TYPES])
+    return build_graph(SqliteSaver(conn, serde=serde))
 
 
 def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnResult:
     """Run one customer turn. The only entry point for chat, evals and answers.md (ADR-009)."""
-    # TODO(ADR-010): redact credentials in `message` here, before the checkpointer stores it.
+    message = guardrails.redact(message)  # before the checkpointer stores it (ADR-010)
     graph = _graph(str(config.DB_PATH))
     state = graph.invoke(
         {"conversation_id": conversation_id, "requester_email": requester_email, "message": message},
@@ -46,5 +55,6 @@ def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnRe
         conversation_id=conversation_id, turn=s.turn, reply=s.resolution.reply,
         action=s.resolution.action, citations=s.resolution.citations,
         customer_id=s.identity.customer_id if s.identity else None,
-        tier=s.identity.tier if s.identity else None, errors=s.errors,
+        tier=s.identity.tier if s.identity else None, errors=s.errors, flags=s.flags,
+        approval_id=s.approval_id,
     )

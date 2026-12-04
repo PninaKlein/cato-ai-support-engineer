@@ -1,0 +1,48 @@
+"""Offline tests for the approval graph (ADR-003, ADR-007): interrupt, decisions, restart."""
+
+import pytest
+
+from src import approvals, config
+
+
+@pytest.fixture(autouse=True)
+def temp_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.sqlite")
+    approvals._graph.cache_clear()
+
+
+def _file():
+    return approvals.file("c1", 1, "credit", {"customer_id": "ACC-1011", "details": "INC-4471"})
+
+
+def test_filed_request_waits_until_approved():
+    a = _file()
+    assert approvals.get(a)["status"] == "pending" and approvals.get(a)["executed_at"] is None
+    row = approvals.decide(a, "approved", reviewer="billing@cato")
+    assert row["status"] == "approved" and row["reviewer"] == "billing@cato" and row["executed_at"]
+    assert approvals.pending() == []
+
+
+def test_rejected_request_is_never_executed():
+    row = approvals.decide(_file(), "rejected", reviewer="r", note="no qualifying outage")
+    assert row["status"] == "rejected" and row["note"] == "no qualifying outage" and row["executed_at"] is None
+
+
+def test_edit_replaces_the_payload():
+    row = approvals.decide(_file(), "edited", reviewer="r", payload={"details": "INC-4471, $2,400"})
+    assert row["payload"] == {"details": "INC-4471, $2,400"} and row["executed_at"]
+
+
+def test_decision_after_restart_resumes_the_graph():
+    a = _file()
+    approvals._graph.cache_clear()  # new graph object, same SQLite file
+    assert approvals.decide(a, "approved", reviewer="r")["executed_at"]
+
+
+def test_execute_requires_approval_and_decisions_are_final():
+    a = _file()
+    with pytest.raises(PermissionError):
+        approvals.execute(a)
+    approvals.decide(a, "rejected", reviewer="r")
+    with pytest.raises(ValueError, match="not pending"):
+        approvals.decide(a, "approved", reviewer="r")

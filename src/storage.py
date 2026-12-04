@@ -1,4 +1,4 @@
-"""SQLite storage (ADR-007): one file, with the traces table from ADR-008."""
+"""SQLite storage (ADR-007): one file, with the traces (ADR-008) and approvals tables."""
 
 import json
 import sqlite3
@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from src import config
+from src.guardrails import redact_obj
 
 _TRACES = """
 CREATE TABLE IF NOT EXISTS traces (
@@ -22,6 +23,25 @@ CREATE TABLE IF NOT EXISTS traces (
     timestamp TEXT NOT NULL
 )"""
 
+_APPROVALS = """
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    turn INTEGER NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('credit', 'mfa_reset', 'verdict_override')),
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'edited', 'rejected')),
+    reviewer TEXT,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT,
+    executed_at TEXT
+)"""
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
 
 def connect(path: Path | None = None) -> sqlite3.Connection:
     """Open the database (default config.DB_PATH), creating the file and tables if needed."""
@@ -29,6 +49,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.execute(_TRACES)
+    conn.execute(_APPROVALS)
     return conn
 
 
@@ -47,11 +68,11 @@ def trace(
     latency_ms: int | None = None,
     tokens: int | None = None,
 ) -> None:
-    """Write one trace row. input/output/error are stored as JSON."""
-    # TODO(ADR-010): redact here
+    """Write one trace row. input/output/error are redacted (ADR-010) and stored as JSON."""
+    input, output, error = redact_obj(input), redact_obj(output), redact_obj(error)
     row = (
         conversation_id, turn, step, kind, _json(input), _json(output), _json(error),
-        latency_ms, tokens, datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        latency_ms, tokens, now(),
     )
     conn = connect()
     try:

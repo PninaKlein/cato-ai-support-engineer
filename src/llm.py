@@ -1,15 +1,17 @@
-"""LLM access (ADR-004): Gemini Flash-Lite, Groq gpt-oss-120b on rate limits, structured output."""
+"""LLM access (ADR-004): Gemini Flash-Lite, Groq gpt-oss-120b when Gemini is unavailable, structured output."""
 
 import functools
 import time
 
-from langchain_core.exceptions import ModelRateLimitError
+import httpx
+from langchain_core.exceptions import ModelAPIError, ModelRateLimitError, ModelTimeoutError
 from pydantic import BaseModel
 
 from src import config, storage
 
-# Only rate limits switch provider; other errors (bad key, bad request) surface as they are.
-RATE_LIMIT_ERRORS = (ModelRateLimitError,)
+# Availability errors switch provider: rate limits, 5xx (e.g. 503 overloaded) and timeouts.
+# Other errors (bad key, bad request) surface as they are.
+FALLBACK_ERRORS = (ModelRateLimitError, ModelAPIError, ModelTimeoutError, httpx.TimeoutException)
 
 
 @functools.cache
@@ -36,7 +38,7 @@ def get_llm(schema: type[BaseModel]):
     """Runnable returning {"raw", "parsed", "parsing_error"} for `schema`."""
     gemini, groq = _models()
     return _structured(gemini, schema).with_fallbacks(
-        [_structured(groq, schema)], exceptions_to_handle=RATE_LIMIT_ERRORS
+        [_structured(groq, schema)], exceptions_to_handle=FALLBACK_ERRORS
     )
 
 

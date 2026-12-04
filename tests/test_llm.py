@@ -1,12 +1,13 @@
-"""Offline tests for src/llm.py: rate-limit fallback wiring and the llm trace row."""
+"""Offline tests for src/llm.py: fallback wiring and the llm trace row."""
 
 import json
 
+import httpx
 import pytest
 from langchain_core.exceptions import ModelAuthenticationError, ModelRateLimitError
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
-from langchain_google_genai.chat_models import GoogleRateLimitError
+from langchain_google_genai.chat_models import GoogleAPIError, GoogleRateLimitError
 from pydantic import BaseModel
 
 from src import config, llm, storage
@@ -43,12 +44,23 @@ def fake_providers(monkeypatch):
     return state
 
 
-def test_gemini_rate_limit_class_is_caught():
-    assert issubclass(GoogleRateLimitError, llm.RATE_LIMIT_ERRORS)
+def test_gemini_rate_limit_and_server_error_classes_are_caught():
+    assert issubclass(GoogleRateLimitError, llm.FALLBACK_ERRORS)
+    assert issubclass(GoogleAPIError, llm.FALLBACK_ERRORS)
 
 
 def test_rate_limit_falls_back_to_groq(fake_providers):
     fake_providers["primary"] = _fail(ModelRateLimitError("429"))
+    out = llm.get_llm(Answer).invoke([("human", "hi")])
+    assert out["parsed"].text == "groq" and fake_providers["calls"] == ["gemini", "groq"]
+
+
+@pytest.mark.parametrize("exc", [
+    GoogleAPIError(code=503, response_json={"error": {"message": "high demand", "status": "UNAVAILABLE"}}),
+    httpx.ReadTimeout("timed out"),
+])
+def test_unavailable_gemini_falls_back_to_groq(fake_providers, exc):
+    fake_providers["primary"] = _fail(exc)
     out = llm.get_llm(Answer).invoke([("human", "hi")])
     assert out["parsed"].text == "groq" and fake_providers["calls"] == ["gemini", "groq"]
 

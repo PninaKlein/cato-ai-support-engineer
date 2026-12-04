@@ -90,7 +90,15 @@ contracts, justified orchestration, behaviour under partial failure) that:
   threshold -3.0 (no in-domain question below it); only miss Q05. Report: eval/retrieval_report.md.
 - [ ] Optional: expand around the hit (not only forward) so the neighbor article's Advanced BGP Settings section
   reaches resolution more reliably
-- [ ] HITL gate + persistence; guardrails; chat + reviewer UI
+- [x] Guardrails + HITL (ADR-010; src/guardrails.py, src/approvals.py): redaction in run_turn() and trace();
+  guardrail_in flags injection, tier/authority claims and other account ids; guardrail_out blocks other-account
+  data and prompt leaks, replaces uncited answers, forces escalate_human on injection (reply kept, no approval)
+  and files approvals only within the hard limits (POL-IDV, POL-CREDIT). Approvals: own interrupt graph per
+  request (thread = approval id), `approvals` table, execution simulated. SC-05 live: turn 1 escalated with no
+  approval, turn 2 (Client error 408) answered and cited.
+- [x] LLM fallback extended to availability errors (429, 5xx, timeouts; ADR-004) after Gemini 503s in live runs.
+  Checkpoint state types registered with the serializer (no msgpack warnings, strict mode passes). 113 offline tests.
+- [ ] Chat + reviewer UI (approve / edit / reject, customer notified of the decision)
 
 **Day 3 (Dec 3)**
 - [ ] Evals (answers.md, scenario replay, CI), recorded conversations, ops report
@@ -109,13 +117,13 @@ contracts, justified orchestration, behaviour under partial failure) that:
 | 1 | Agent framework | Decided: ADR-001 | LangGraph with SQLite checkpointer (thread_id = conversation id); interrupt() for HITL |
 | 2 | KB crawler | Done: ADR-002 | docs/adr/002-kb-ingestion.md (D1-D8); see "KB snapshot" below. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
 | 3 | Agent breakdown + orchestration | Decided: ADR-003 | Fixed sequential pipeline guardrail_in → triage → diagnostics → knowledge → resolution → guardrail_out (knowledge uses telemetry findings); approvals run as their own graph so the chat continues |
-| 4 | LLM provider + models | Decided: ADR-004 | Gemini Flash-Lite (free tier), Groq gpt-oss-120b fallback on rate limits, behind one get_llm() |
+| 4 | LLM provider + models | Decided: ADR-004 | Gemini Flash-Lite (free tier), Groq gpt-oss-120b fallback on availability errors (429, 5xx, timeouts), behind one get_llm() |
 | 5 | Chunking | Decided: ADR-005 | H2/H3 sections (merge < ~50 tokens, split > ~400), `title > section` prefix, slug/section/url metadata; policies too |
 | 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Decided: ADR-006 | Qdrant (embedded) bge-small dense + BM25 sparse, RRF top 20, MiniLM cross-encoder top 5, refusal threshold tuned on the 35 questions (-3.0); two-stage search: question + one per telemetry finding |
 | 7 | Storage (conversations, approvals, traces) | Decided: ADR-007 | One SQLite file: LangGraph checkpointer + `approvals` + `tickets_created` tables |
 | 8 | Observability | Decided: ADR-008 | Own `traces` table in the same SQLite file via one `trace()` helper; LangSmith optional, off by default |
 | 9 | UI stack | Decided: ADR-009 | One Streamlit app (Chat + Reviewer pages), both calling the same run_turn() |
-| 10 | Guardrails | Decided: ADR-010 | Deterministic: redaction before the graph and in trace(), injection flags + delimited untrusted text, identity from accounts.csv, citation check, approval-gated actions |
+| 10 | Guardrails | Decided: ADR-010 | Deterministic: redaction before the graph and in trace(), injection flags + delimited untrusted text, identity from accounts.csv, citation check, approval-gated actions. Flags only in guardrail_in; injection forces escalate_human; approvals filed by guardrail_out via a typed `Resolution.approval`; execution simulated |
 | 11 | Eval harness | Decided: ADR-011 | Scripted customer replay + rule scoring + LLM judge; recall@5/MRR on own gold labels; no-LLM tests in CI |
 | 12 | Ops report | Decided: ADR-012 | One function writes reports/ops-<date>.md and renders the same on the Reviewer page |
 

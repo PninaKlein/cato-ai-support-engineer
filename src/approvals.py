@@ -1,0 +1,126 @@
+"""Approval-gated actions (ADR-003, ADR-007, ADR-010): one small graph per request, waiting in interrupt().
+
+Execution is simulated: approving only records executed_at on the approvals row.
+"""
+
+import functools
+import json
+import sqlite3
+import uuid
+from pathlib import Path
+from typing import Literal, TypedDict
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from src import config, storage
+
+Decision = Literal["approved", "edited", "rejected"]
+
+
+class ApprovalState(TypedDict, total=False):
+    approval_id: str
+    decision: dict
+
+
+def _wait(state: ApprovalState) -> dict:
+    return {"decision": interrupt({"approval_id": state["approval_id"]})}
+
+
+def _apply(state: ApprovalState) -> dict:
+    d, approval_id = state["decision"], state["approval_id"]
+    conn = storage.connect()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE approvals SET status = ?, reviewer = ?, note = ?, decided_at = ?,"
+                " payload = COALESCE(?, payload) WHERE id = ?",
+                (d["status"], d["reviewer"], d.get("note"), storage.now(),
+                 json.dumps(d["payload"]) if d.get("payload") else None, approval_id),
+            )
+    finally:
+        conn.close()
+    if d["status"] != "rejected":
+        execute(approval_id)
+    return {}
+
+
+def build_graph(checkpointer=None):
+    g = StateGraph(ApprovalState)
+    g.add_node("wait", _wait)
+    g.add_node("apply", _apply)
+    g.add_edge(START, "wait")
+    g.add_edge("wait", "apply")
+    g.add_edge("apply", END)
+    return g.compile(checkpointer=checkpointer)
+
+
+@functools.cache
+def _graph(db_path: str):
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    return build_graph(SqliteSaver(sqlite3.connect(db_path, check_same_thread=False)))
+
+
+def _thread(approval_id: str) -> dict:
+    return {"configurable": {"thread_id": approval_id}}
+
+
+def get(approval_id: str) -> dict | None:
+    conn = storage.connect()
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    finally:
+        conn.close()
+    return dict(row) | {"payload": json.loads(row["payload"])} if row else None
+
+
+def pending() -> list[dict]:
+    conn = storage.connect()
+    try:
+        ids = [r[0] for r in conn.execute("SELECT id FROM approvals WHERE status = 'pending' ORDER BY created_at")]
+    finally:
+        conn.close()
+    return [get(i) for i in ids]
+
+
+def file(conversation_id: str, turn: int, action: str, payload: dict) -> str:
+    """Store a pending request and start its graph, which stops at interrupt()."""
+    approval_id = f"APR-{uuid.uuid4().hex[:8]}"
+    conn = storage.connect()
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO approvals (id, conversation_id, turn, action, payload, status, created_at)"
+                " VALUES (?, ?, ?, ?, ?, 'pending', ?)",
+                (approval_id, conversation_id, turn, action, json.dumps(payload), storage.now()),
+            )
+    finally:
+        conn.close()
+    _graph(str(config.DB_PATH)).invoke({"approval_id": approval_id}, _thread(approval_id))
+    return approval_id
+
+
+def decide(approval_id: str, status: Decision, reviewer: str, note: str | None = None,
+           payload: dict | None = None) -> dict:
+    """Reviewer decision: resumes the request's graph (works after a restart)."""
+    row = get(approval_id)
+    if row is None or row["status"] != "pending":
+        raise ValueError(f"{approval_id} is not pending")
+    resume = {"status": status, "reviewer": reviewer, "note": note, "payload": payload if status == "edited" else None}
+    _graph(str(config.DB_PATH)).invoke(Command(resume=resume), _thread(approval_id))
+    return get(approval_id)
+
+
+def execute(approval_id: str) -> None:
+    """Carry out the action (simulated). Refuses without an approved or edited row (ADR-010)."""
+    row = get(approval_id)
+    if row is None or row["status"] not in ("approved", "edited"):
+        raise PermissionError(f"{approval_id} is not approved")
+    conn = storage.connect()
+    try:
+        with conn:
+            conn.execute("UPDATE approvals SET executed_at = ? WHERE id = ?", (storage.now(), approval_id))
+    finally:
+        conn.close()

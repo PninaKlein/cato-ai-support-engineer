@@ -58,10 +58,16 @@ class Knowledge(BaseModel):
     error: str | None = None
 
 
+class ApprovalRequest(BaseModel):
+    kind: Literal["credit", "mfa_reset", "verdict_override"]
+    details: str = Field(description="What the reviewer needs: incident ids, event ids, scope")
+
+
 class Resolution(BaseModel):
     reply: str = Field(description="The reply to the customer")
     action: Action
     citations: list[str] = Field(description="Source ids used, exactly as given in the context")
+    approval: ApprovalRequest | None = Field(None, description="Only with action human_approval")
 
 
 class TurnState(BaseModel):
@@ -71,6 +77,8 @@ class TurnState(BaseModel):
     turn: int = 0
     history: Annotated[list[Message], operator.add] = []
     errors: list[str] = []  # this turn only
+    flags: list[str] = []  # guardrail_in findings, this turn only
+    approval_id: str | None = None
     identity: Identity | None = None
     triage: Triage | None = None
     diagnostics: Diagnostics | None = None
@@ -87,3 +95,5 @@ class TurnResult(BaseModel):
     customer_id: str | None
     tier: str | None
     errors: list[str]
+    flags: list[str]
+    approval_id: str | None
