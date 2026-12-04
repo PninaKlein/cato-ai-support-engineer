@@ -48,3 +48,10 @@ def test_reject_updates_the_row():
     _app().button(key=f"reject-{a}").click().run()
     row = approvals.get(a)
     assert row["status"] == "rejected" and row["executed_at"] is None
+
+
+def test_unverified_mfa_request_is_labelled():
+    approvals.file("c1", 1, "mfa_reset", {"customer_id": None, "requester_email": "mark@gmail.com",
+                                          "details": "CEO MFA", "verified": False, "flags": []})
+    at = _app()
+    assert any("unverified" in m.value and "unidentified sender" in m.value for m in at.markdown)

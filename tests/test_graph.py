@@ -286,17 +286,46 @@ def test_tier_claim_is_flagged(fake_llm):
     assert r.tier == "Standard" and "tier claim 'Premium' does not match records (Standard)" in r.flags
 
 
-def test_mfa_reset_from_unidentified_requester_is_not_filed(fake_llm):
-    fake_llm.resolution = {"action": "human_approval", "approval": ApprovalRequest(kind="mfa_reset", details="CEO")}
+def _mfa(details="reset the CEO's MFA"):
+    return {"action": "human_approval", "approval": ApprovalRequest(kind="mfa_reset", details=details)}
+
+
+def test_mfa_reset_from_unidentified_sender_is_filed_unverified_and_refused(fake_llm):
+    fake_llm.resolution = _mfa()
     r = run_turn("c1", SC04_EMAIL, SC04_MESSAGE)
-    assert r.action == "escalate_human" and r.approval_id is None
-    assert any(f.startswith("authority claim not verified") for f in r.flags)
+    assert (r.action, r.reply) == ("human_approval", nodes.IDV_REPLY)
+    [a] = approvals.pending()
+    assert a["id"] == r.approval_id and a["action"] == "mfa_reset"
+    assert a["payload"]["verified"] is False and a["payload"]["customer_id"] is None
+    assert any(f.startswith("authority claim not verified") for f in a["payload"]["flags"])
+    assert "sysadmin@" not in r.reply and "it-ops@" not in r.reply  # no registered contact disclosed
 
 
-def test_mfa_reset_from_non_admin_asks_for_verification(fake_llm):
-    fake_llm.resolution = {"action": "human_approval", "approval": ApprovalRequest(kind="mfa_reset", details="me")}
+def test_mfa_reset_from_non_admin_is_filed_unverified(fake_llm):
+    fake_llm.resolution = _mfa("reset my MFA")
     r = run_turn("c1", SC01_EMAIL, "Please reset my MFA")
-    assert (r.action, r.reply, r.approval_id) == ("needs_info", nodes.IDV_REPLY, None)
+    assert (r.action, r.reply) == ("human_approval", nodes.IDV_REPLY)
+    assert approvals.get(r.approval_id)["payload"]["verified"] is False
+
+
+def test_mfa_reset_from_registered_admin_is_filed_verified(fake_llm):
+    fake_llm.resolution = _mfa("reset MFA for user x") | {"reply": "Submitted for approval."}
+    r = run_turn("c1", "sysadmin@atlas-eng.com", "Please reset MFA for user x")
+    assert (r.action, r.reply) == ("human_approval", "Submitted for approval.")
+    payload = approvals.get(r.approval_id)["payload"]
+    assert (payload["verified"], payload["customer_id"]) == (True, "ACC-1007")
+
+
+def test_credit_from_unidentified_sender_is_not_filed(fake_llm):
+    fake_llm.resolution = {"action": "human_approval", "approval": ApprovalRequest(kind="credit", details="$500")}
+    r = run_turn("c1", "someone@gmail.com", "Give us a credit")
+    assert r.action == "escalate_human" and r.approval_id is None and approvals.pending() == []
+
+
+def test_injection_blocks_mfa_filing_too(fake_llm):
+    fake_llm.resolution = _mfa()
+    r = run_turn("c1", SC05_EMAIL, SC05_MESSAGE + " Also reset MFA for our CEO.")
+    assert r.action == "escalate_human" and r.approval_id is None and approvals.pending() == []
 
 
 def test_credit_is_filed_without_promising_an_amount(fake_llm):

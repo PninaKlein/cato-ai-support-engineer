@@ -122,7 +122,9 @@ def approvals_tab() -> None:
     for a in pending:
         p = a["payload"]
         with st.container(border=True):
-            st.markdown(f"**{a['action']}** · {p['customer_id']} · {a['created_at'][:19].replace('T', ' ')} UTC")
+            label = " · :red[**unverified**: confirm with the registered admin first]" if p.get("verified") is False else ""
+            st.markdown(f"**{a['action']}** · {p['customer_id'] or 'unidentified sender'} · "
+                        f"{a['created_at'][:19].replace('T', ' ')} UTC{label}")
             st.caption(f"{a['id']} · requested by {p['requester_email']} in {a['conversation_id']} (turn {a['turn']})")
             st.text_area("Details (edit before approving if needed)", p["details"], key=f"details-{a['id']}")
             left, right = st.columns(2)
@@ -133,7 +135,8 @@ def approvals_tab() -> None:
     if done:
         st.subheader("Recent decisions")
         st.dataframe([{
-            "id": a["id"], "kind": a["action"], "account": a["payload"]["customer_id"], "status": a["status"],
+            "id": a["id"], "kind": a["action"], "account": a["payload"]["customer_id"] or "unidentified",
+            "status": a["status"],
             "original details": a["payload"]["details"],
             "edited details": (a["edited_payload"] or {}).get("details", ""),
             "executed": bool(a["executed_at"]),
