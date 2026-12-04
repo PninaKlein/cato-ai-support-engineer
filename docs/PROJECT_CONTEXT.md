@@ -78,7 +78,18 @@ contracts, justified orchestration, behaviour under partial failure) that:
   `not_built`; redaction/injection flags are `TODO(ADR-010)`. 66 offline tests.
 
 **Day 2 (Dec 2)**
-- [ ] Chunking + index (embeddings + BM25), fusion, reranker, threshold; recall@k / MRR
+- [x] Chunking + index (src/ingestion/chunk.py, build_index.py, src/retrieval.py): 10,687 chunks (12 policy),
+  index/ 20 MB committed, build ~15 min on CPU (M2); fastembed bge-small + BM25, RRF k=60, MiniLM rerank top 5.
+  Embedded Qdrant at var/qdrant is rebuilt only when index/manifest.json changes.
+- [x] Retrieval wired into the graph (sequential: diagnostics → knowledge, ADR-003). Two-stage retrieval
+  (ADR-006): search A on message + triage summary (reranked on the summary), search B per telemetry finding;
+  finding articles first (expanded to 1,200 tokens), 4,000-token KB budget; guardrail_out drops citations not
+  in the excerpts or ok telemetry. SC-01 x3: playbook cited 3/3, root cause (routes 1024/1024) 3/3, neighbor
+  article 1/3. 83 offline tests.
+- [x] 35 gold labels hand-verified (eval/gold_labels.jsonl); recall@5 0.971, MRR 0.952, dense recall@20 1.000,
+  threshold -3.0 (no in-domain question below it); only miss Q05. Report: eval/retrieval_report.md.
+- [ ] Optional: expand around the hit (not only forward) so the neighbor article's Advanced BGP Settings section
+  reaches resolution more reliably
 - [ ] HITL gate + persistence; guardrails; chat + reviewer UI
 
 **Day 3 (Dec 3)**
@@ -97,10 +108,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
 |---|---|---|---|
 | 1 | Agent framework | Decided: ADR-001 | LangGraph with SQLite checkpointer (thread_id = conversation id); interrupt() for HITL |
 | 2 | KB crawler | Done: ADR-002 | docs/adr/002-kb-ingestion.md (D1-D8); see "KB snapshot" below. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
-| 3 | Agent breakdown + orchestration | Decided: ADR-003 | Fixed pipeline guardrail_in → triage → (diagnostics ‖ knowledge) → resolution → guardrail_out; approvals run as their own graph so the chat continues |
+| 3 | Agent breakdown + orchestration | Decided: ADR-003 | Fixed sequential pipeline guardrail_in → triage → diagnostics → knowledge → resolution → guardrail_out (knowledge uses telemetry findings); approvals run as their own graph so the chat continues |
 | 4 | LLM provider + models | Decided: ADR-004 | Gemini Flash-Lite (free tier), Groq gpt-oss-120b fallback on rate limits, behind one get_llm() |
 | 5 | Chunking | Decided: ADR-005 | H2/H3 sections (merge < ~50 tokens, split > ~400), `title > section` prefix, slug/section/url metadata; policies too |
-| 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Decided: ADR-006 | Qdrant (embedded) bge-small dense + BM25 sparse, RRF top 20, MiniLM cross-encoder top 5, refusal threshold tuned on the 35 questions |
+| 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Decided: ADR-006 | Qdrant (embedded) bge-small dense + BM25 sparse, RRF top 20, MiniLM cross-encoder top 5, refusal threshold tuned on the 35 questions (-3.0); two-stage search: question + one per telemetry finding |
 | 7 | Storage (conversations, approvals, traces) | Decided: ADR-007 | One SQLite file: LangGraph checkpointer + `approvals` + `tickets_created` tables |
 | 8 | Observability | Decided: ADR-008 | Own `traces` table in the same SQLite file via one `trace()` helper; LangSmith optional, off by default |
 | 9 | UI stack | Decided: ADR-009 | One Streamlit app (Chat + Reviewer pages), both calling the same run_turn() |

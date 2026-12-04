@@ -1,9 +1,13 @@
-"""Project constants: the frozen clock, data and database paths, tool limits."""
+"""Project constants: the frozen clock, data and database paths, tool limits, models."""
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
 
 NOW = datetime(2026, 8, 28, 17, 0, tzinfo=timezone.utc)  # frozen telemetry time
 
@@ -23,3 +27,18 @@ LLM_TEMPERATURE = 0.0
 LLM_TIMEOUT_S = 30.0
 
 DIAG_EVENTS_WINDOW_H = 168  # how far back diagnostics reads events
+
+# Retrieval (ADR-005, ADR-006). Models run via fastembed (ONNX), cached in var/models.
+KB_SNAPSHOT_DIR = ROOT / "kb_snapshot"
+INDEX_DIR = ROOT / "index"
+MODELS_DIR = ROOT / "var" / "models"
+QDRANT_PATH = ROOT / "var" / "qdrant"
+QDRANT_URL = os.getenv("QDRANT_URL")  # set to use a Qdrant server instead of embedded mode
+EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+SPARSE_MODEL = "Qdrant/bm25"
+RERANK_MODEL = os.getenv("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
+PREFETCH_K = 20  # dense and BM25 candidates each, before fusion
+RRF_K = 60
+KB_ARTICLE_TOKENS = 1200  # cap when a hit is expanded to its article
+KB_CONTEXT_TOKENS = 4000  # cap on KB text sent to resolution
+RETRIEVAL_THRESHOLD = -3.0  # best rerank score below this: KB does not cover it (eval/retrieval_report.md)

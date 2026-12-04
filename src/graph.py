@@ -18,9 +18,9 @@ def build_graph(checkpointer=None):
         g.add_node(name, getattr(nodes, name))
     g.add_edge(START, "guardrail_in")
     g.add_edge("guardrail_in", "triage")
-    g.add_edge("triage", "diagnostics")  # diagnostics and knowledge run in parallel
-    g.add_edge("triage", "knowledge")
-    g.add_edge(["diagnostics", "knowledge"], "resolution")
+    g.add_edge("triage", "diagnostics")
+    g.add_edge("diagnostics", "knowledge")  # after diagnostics, so findings steer the search
+    g.add_edge("knowledge", "resolution")
     g.add_edge("resolution", "guardrail_out")
     g.add_edge("guardrail_out", END)
     return g.compile(checkpointer=checkpointer)
