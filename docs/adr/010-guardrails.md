@@ -23,6 +23,8 @@ Implementation choices (2026-12-04):
 3. guardrail_in only flags (injection, tier claims that differ from accounts.csv, unverified authority claims, other account ids, redacted credentials); the flags go to the LLM as context. If injection is flagged, guardrail_out forces `escalate_human` and files no approval, but keeps the reply, so a genuine question in the same message is still answered.
 4. Execution is simulated: an approved or edited request only gets `executed_at` on its row. Notifying the customer of the decision comes with the UI.
 
+- An MFA reset request that fails verification (unidentified sender, or not the registered admin) is filed as a pending `mfa_reset` approval marked `verified: false`, with the guardrail flags, and the reply refuses the reset and explains the verification path. A reviewer approves only after confirming with the registered admin through a separate channel (POL-IDV); execution still requires an approved row.
+
 guardrail_out also replaces any reply that contains another customer's data, a registered admin contact or our prompt text.
 
 ## Why
