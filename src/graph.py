@@ -4,12 +4,20 @@ import functools
 import sqlite3
 from pathlib import Path
 
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from src import config, guardrails
 from src.agents import nodes
+from src.agents import state as st
 from src.agents.state import TurnResult, TurnState
+from src.ingestion.chunk import Chunk
+from src.retrieval import Hit
+
+# Types stored in conversation checkpoints; anything else is not deserialized (LangGraph msgpack allowlist).
+STATE_TYPES = [st.Message, st.Identity, st.Triage, st.Evidence, st.Diagnostics, st.Knowledge,
+               st.ApprovalRequest, st.Resolution, Hit, Chunk]
 
 
 def build_graph(checkpointer=None):
@@ -30,7 +38,8 @@ def build_graph(checkpointer=None):
 def _graph(db_path: str):
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path, check_same_thread=False)
-    return build_graph(SqliteSaver(conn))
+    serde = JsonPlusSerializer(allowed_msgpack_modules=[(t.__module__, t.__name__) for t in STATE_TYPES])
+    return build_graph(SqliteSaver(conn, serde=serde))
 
 
 def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnResult:

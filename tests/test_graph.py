@@ -166,6 +166,13 @@ def test_second_turn_continues_the_conversation(fake_llm):
     assert run_turn("c2", SC01_EMAIL, "hello").turn == 1  # other conversation starts fresh
 
 
+def test_checkpoint_types_are_registered(fake_llm, caplog, monkeypatch):
+    monkeypatch.setenv("LANGGRAPH_STRICT_MSGPACK", "true")  # unregistered types would be dropped, not just warned
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    r2 = run_turn("c1", SC01_EMAIL, "Which timers should we use?")  # loads turn 1 from the checkpoint
+    assert r2.turn == 2 and "unregistered" not in caplog.text.lower() and "blocked" not in caplog.text.lower()
+
+
 def test_llm_failure_degrades_to_escalation(fake_llm):
     fake_llm.fail = {"resolution"}
     r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
