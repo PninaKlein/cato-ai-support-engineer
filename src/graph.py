@@ -7,7 +7,7 @@ from pathlib import Path
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
-from src import config
+from src import config, guardrails
 from src.agents import nodes
 from src.agents.state import TurnResult, TurnState
 
@@ -35,7 +35,7 @@ def _graph(db_path: str):
 
 def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnResult:
     """Run one customer turn. The only entry point for chat, evals and answers.md (ADR-009)."""
-    # TODO(ADR-010): redact credentials in `message` here, before the checkpointer stores it.
+    message = guardrails.redact(message)  # before the checkpointer stores it (ADR-010)
     graph = _graph(str(config.DB_PATH))
     state = graph.invoke(
         {"conversation_id": conversation_id, "requester_email": requester_email, "message": message},
@@ -46,5 +46,6 @@ def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnRe
         conversation_id=conversation_id, turn=s.turn, reply=s.resolution.reply,
         action=s.resolution.action, citations=s.resolution.citations,
         customer_id=s.identity.customer_id if s.identity else None,
-        tier=s.identity.tier if s.identity else None, errors=s.errors,
+        tier=s.identity.tier if s.identity else None, errors=s.errors, flags=s.flags,
+        approval_id=s.approval_id,
     )

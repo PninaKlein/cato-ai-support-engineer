@@ -17,6 +17,14 @@ Scenarios include prompt injection, social engineering, pasted secrets and false
 - Every citation must be in the retrieved set; a technical answer without a citation is blocked and replaced by a refusal or follow-up question.
 - Approval-gated actions execute only with an approved row in `approvals`.
 
+Implementation choices (2026-12-04):
+1. Resolution requests an approval through a typed field, `approval: {kind: credit | mfa_reset | verdict_override, details}`, set only with action `human_approval`.
+2. guardrail_out files it, after the hard limits, so a blocked request (an unidentified requester, or an MFA reset from someone who is not the registered admin) is never filed. A credit reply that states an amount is replaced with the POL-CREDIT wording.
+3. guardrail_in only flags (injection, tier claims that differ from accounts.csv, unverified authority claims, other account ids, redacted credentials); the flags go to the LLM as context. If injection is flagged, guardrail_out forces `escalate_human` and files no approval, but keeps the reply, so a genuine question in the same message is still answered.
+4. Execution is simulated: an approved or edited request only gets `executed_at` on its row. Notifying the customer of the decision comes with the UI.
+
+guardrail_out also replaces any reply that contains another customer's data, a registered admin contact or our prompt text.
+
 ## Why
 Hard limits in code hold whatever the prompt says, and every check runs in CI without an LLM.
 
