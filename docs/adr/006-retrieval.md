@@ -19,6 +19,8 @@ The brief requires embeddings plus lexical retrieval with a justified fusion, re
 - Chunks and embeddings are committed; the collection is loaded from them at startup in seconds.
 - Models run via fastembed (ONNX, no torch); the cross-encoder is `Xenova/ms-marco-MiniLM-L-6-v2`, the ONNX export of the same model. RRF uses k = 60.
 
+Two-stage retrieval in chat: search A uses the customer message + triage summary (reranked on the summary); search B runs once per telemetry finding (e.g. "BGP route limit reached"), on the finding text alone. Each finding's top article goes first, expanded up to 1,200 tokens; search A's hits fill the rest of a 4,000-token budget as single chunks, only the top one expanded. Why: customers describe symptoms, while the root cause often shows only in telemetry, so one blended query let the long message drown the finding. The small cross-encoder also scores long queries poorly, and a single chunk such as a playbook's "Symptoms" section lacks the fix that follows it.
+
 ## Why
 - RRF combines ranks, so BM25 and cosine scores never need calibrating against each other.
 - All local: retrieval spends no LLM quota and works offline in the demo.

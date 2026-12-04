@@ -5,6 +5,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from src.ingestion.chunk import Chunk
+from src.retrieval import Hit
+
 ProductArea = Literal[
     "connectivity", "cloud", "routing", "performance", "security", "egress",
     "remote_access", "identity", "billing", "incident", "design", "other",
@@ -44,18 +47,21 @@ class Evidence(BaseModel):
 
 class Diagnostics(BaseModel):
     evidence: list[Evidence] = []
+    findings: list[str] = []  # rule-based facts from the evidence; added to the KB query
     note: str | None = None  # why nothing was checked, if so
 
 
 class Knowledge(BaseModel):
-    status: Literal["ok", "not_built"]
-    chunks: list[dict] = []
+    status: Literal["ok", "below_threshold", "unavailable"]
+    hits: list[Hit] = []
+    excerpts: list[Chunk] = []  # hits plus nearby text, sent to resolution
+    error: str | None = None
 
 
 class Resolution(BaseModel):
     reply: str = Field(description="The reply to the customer")
     action: Action
-    citations: list[str] = Field(description="Source ids used, e.g. telemetry:bgp_status")
+    citations: list[str] = Field(description="Source ids used, exactly as given in the context")
 
 
 class TurnState(BaseModel):

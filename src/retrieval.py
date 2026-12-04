@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from qdrant_client import QdrantClient, models
 
 from src import config, storage
-from src.ingestion.chunk import Chunk
+from src.ingestion.chunk import Chunk, tokens
 from src.tools import trace_context
 
 COLLECTION = "kb"
@@ -110,8 +110,57 @@ def _client() -> QdrantClient:
     return client
 
 
-def search(query: str, k: int = 5, source: str | None = None) -> SearchResult:
-    """Dense top 20 + BM25 top 20, RRF, rerank, keep k. One `retrieval` trace row."""
+def _index(chunk_id: str) -> int:
+    return int(chunk_id.rsplit("#", 1)[1])
+
+
+def _article(slug: str) -> list[Chunk]:
+    flt = models.Filter(must=[models.FieldCondition(key="slug", match=models.MatchValue(value=slug))])
+    points, _ = _client().scroll(COLLECTION, scroll_filter=flt, limit=10_000)
+    return sorted((Chunk.model_validate(p.payload) for p in points), key=lambda c: _index(c.chunk_id))
+
+
+def _expand(hit: Hit) -> list[Chunk]:
+    """The hit's article whole if it fits KB_ARTICLE_TOKENS, else the hit and what follows up to that cap."""
+    article = _article(hit.slug)
+    if sum(tokens(c.text) for c in article) > config.KB_ARTICLE_TOKENS:
+        article = [c for c in article if _index(c.chunk_id) >= _index(hit.chunk_id)]
+    out, used = [], 0
+    for c in article:
+        if used + tokens(c.text) > config.KB_ARTICLE_TOKENS:
+            break
+        out.append(c)
+        used += tokens(c.text)
+    return out
+
+
+def _as_chunk(h: Hit) -> Chunk:
+    return Chunk(chunk_id=h.chunk_id, source=h.source, slug=h.slug, section=h.section, url=h.url,
+                 updated=None, sha256="", text=h.text)
+
+
+def assemble(finding_hits: list[Hit], question_hits: list[Hit]) -> list[Chunk]:
+    """KB context for resolution (ADR-006): each finding's top article first, expanded; then the
+    question's hits as single chunks (the top one expanded), up to KB_CONTEXT_TOKENS. Deduped by
+    chunk_id; grouped by article in order of first use, in document order."""
+    picked: dict[str, Chunk] = {}
+    used = 0
+    candidates = [c for h in finding_hits for c in _expand(h)]
+    for i, h in enumerate(question_hits):
+        candidates += _expand(h) if i == 0 else [_as_chunk(h)]
+    for c in candidates:
+        if c.chunk_id not in picked and used + tokens(c.text) <= config.KB_CONTEXT_TOKENS:
+            picked[c.chunk_id] = c
+            used += tokens(c.text)
+    slugs = list(dict.fromkeys(c.slug for c in picked.values()))
+    return sorted(picked.values(), key=lambda c: (slugs.index(c.slug), _index(c.chunk_id)))
+
+
+def search(query: str, k: int = 5, source: str | None = None, rerank_query: str | None = None) -> SearchResult:
+    """Dense top 20 + BM25 top 20, RRF, rerank, keep k. One `retrieval` trace row.
+
+    rerank_query: a short query for the cross-encoder when `query` is a long message.
+    """
     start = time.monotonic()
     flt = models.Filter(must=[models.FieldCondition(key="source", match=models.MatchValue(value=source))]) if source else None
     points = _client().query_points(
@@ -124,7 +173,7 @@ def search(query: str, k: int = 5, source: str | None = None) -> SearchResult:
         limit=config.PREFETCH_K,
         with_payload=True,
     ).points
-    scores = rerank(query, [p.payload["text"] for p in points]) if points else []
+    scores = rerank(rerank_query or query, [p.payload["text"] for p in points]) if points else []
     ranked = sorted(zip(points, scores), key=lambda ps: ps[1], reverse=True)[:k]
     hits = [
         Hit(**{f: p.payload[f] for f in ("chunk_id", "source", "slug", "section", "url", "text")},
@@ -134,7 +183,7 @@ def search(query: str, k: int = 5, source: str | None = None) -> SearchResult:
     result = SearchResult(hits=hits, below_threshold=not hits or hits[0].rerank_score < config.RETRIEVAL_THRESHOLD)
     conversation_id, turn = trace_context.get()
     storage.trace(
-        conversation_id, turn, "search", "retrieval", input={"query": query, "k": k, "source": source},
+        conversation_id, turn, "search", "retrieval", input={"query": query, "rerank_query": rerank_query, "k": k, "source": source},
         output={
             "below_threshold": result.below_threshold,
             "hits": [h.model_dump(exclude={"text"}) for h in hits],

@@ -87,6 +87,7 @@ DOCS = [
     ("mtu", "kb", "MTU > DTLS\n\nmtu dtls tunnel fragmentation df bit"),
     ("POL-SEV1", "policy", "Sev-1 > Definition\n\nsev1 outage escalation page"),
 ]
+LONG = [f"Long > Part {i}\n\nlongdoc part{i} " + WORDS * 3 for i in range(5)]  # ~300 tokens each
 
 
 @pytest.fixture
@@ -99,6 +100,10 @@ def index(tmp_path, monkeypatch):
     chunks = [
         chunk.Chunk(chunk_id=f"{s}#0", source=src, slug=s, section="x", url="u", updated=None, sha256="h", text=t)
         for s, src, t in DOCS
+    ] + [
+        chunk.Chunk(chunk_id=f"long#{i}", source="kb", slug="long", section=f"Part {i}", url="u", updated=None,
+                    sha256="h", text=t)
+        for i, t in enumerate(LONG)
     ]
     client = QdrantClient(":memory:")
     retrieval.load_collection(client, chunks, np.array([_dense(c.text) for c in chunks]), stamp="test")
@@ -109,6 +114,11 @@ def test_search_returns_best_chunk_first(index):
     r = retrieval.search("bgp hold timer keepalive", k=2)
     assert [h.slug for h in r.hits][0] == "bgp" and len(r.hits) == 2
     assert r.hits[0].rerank_score >= r.hits[1].rerank_score and r.hits[0].fused_score > 0
+
+
+def test_rerank_query_replaces_query_for_reranking(index):
+    r = retrieval.search("bgp hold timer keepalive mtu dtls", rerank_query="mtu dtls tunnel")
+    assert r.hits[0].slug == "mtu"
 
 
 def test_source_filter(index):
@@ -131,6 +141,27 @@ def test_search_writes_retrieval_trace(index):
         conn.close()
     out = json.loads(output)
     assert (step, kind) == ("search", "retrieval") and out["hits"][0]["slug"] == "mtu" and "text" not in out["hits"][0]
+
+
+def _hit(chunk_id, text):
+    slug = chunk_id.split("#")[0]
+    return retrieval.Hit(chunk_id=chunk_id, source="kb", slug=slug, section="x", url="u", text=text,
+                         fused_score=0.0, rerank_score=0.0)
+
+
+BGP, MTU = _hit("bgp#0", DOCS[0][2]), _hit("mtu#0", DOCS[1][2])
+
+
+def test_assemble_findings_first_then_question_hits_top_one_expanded(index, monkeypatch):
+    monkeypatch.setattr(config, "KB_ARTICLE_TOKENS", 700)  # long#1 + long#2 fit, long#3 doesn't
+    out = retrieval.assemble([BGP], [_hit("long#1", LONG[1]), MTU])
+    assert [c.chunk_id for c in out] == ["bgp#0", "long#1", "long#2", "mtu#0"]
+
+
+def test_assemble_respects_the_budget_and_dedupes(index, monkeypatch):
+    monkeypatch.setattr(config, "KB_CONTEXT_TOKENS", 400)  # room for long#1 but not long#2
+    out = retrieval.assemble([BGP], [_hit("long#1", LONG[1]), BGP, MTU])
+    assert [c.chunk_id for c in out] == ["bgp#0", "long#1", "mtu#0"]
 
 
 def test_refuses_index_built_with_another_model(tmp_path, monkeypatch):

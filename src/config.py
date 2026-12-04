@@ -39,4 +39,6 @@ SPARSE_MODEL = "Qdrant/bm25"
 RERANK_MODEL = os.getenv("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
 PREFETCH_K = 20  # dense and BM25 candidates each, before fusion
 RRF_K = 60
-RETRIEVAL_THRESHOLD = 0.0  # placeholder; tuned on the 35 questions in step 2
+KB_ARTICLE_TOKENS = 1200  # cap when a hit is expanded to its article
+KB_CONTEXT_TOKENS = 4000  # cap on KB text sent to resolution
+RETRIEVAL_THRESHOLD = -3.0  # best rerank score below this: KB does not cover it (eval/retrieval_report.md)
