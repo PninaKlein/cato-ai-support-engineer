@@ -79,6 +79,8 @@ class TurnState(BaseModel):
     errors: list[str] = []  # this turn only
     flags: list[str] = []  # guardrail_in findings, this turn only
     approval_id: str | None = None
+    site_id: str | None = None  # resolved site; kept across turns
+    site_source: Literal["message", "previous_turn", "only_site"] | None = None
     identity: Identity | None = None
     triage: Triage | None = None
     diagnostics: Diagnostics | None = None
@@ -97,3 +99,5 @@ class TurnResult(BaseModel):
     errors: list[str]
     flags: list[str]
     approval_id: str | None
+    sources: dict[str, str] = {}  # cited id -> KB url or policy file, for this turn's excerpts
+    diagnostics: Diagnostics | None = None

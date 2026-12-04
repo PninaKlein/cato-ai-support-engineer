@@ -98,7 +98,12 @@ contracts, justified orchestration, behaviour under partial failure) that:
   approval, turn 2 (Client error 408) answered and cited.
 - [x] LLM fallback extended to availability errors (429, 5xx, timeouts; ADR-004) after Gemini 503s in live runs.
   Checkpoint state types registered with the serializer (no msgpack warnings, strict mode passes). 113 offline tests.
-- [ ] Chat + reviewer UI (approve / edit / reject, customer notified of the decision)
+- [x] Demo UI (ADR-009, `python -m streamlit run src/app.py`): simulated login with account/tier/sites from the
+  data; Chat tab with citations (KB links, policy popovers), action + flags, Diagnostics and nested Steps (from
+  traces, with LLM fallback reason); Approvals tab with approve / reject / edit (original and edited payloads kept).
+  Site now resolved by rule across turns (ADR-003). SC-01 (2 turns) and an edited SC-03 approval pass via AppTest
+  with live LLMs; not yet clicked through in a browser. 121 offline tests.
+- [ ] Notify the customer in chat when an approval is decided
 
 **Day 3 (Dec 3)**
 - [ ] Evals (answers.md, scenario replay, CI), recorded conversations, ops report
@@ -117,7 +122,7 @@ contracts, justified orchestration, behaviour under partial failure) that:
 | 1 | Agent framework | Decided: ADR-001 | LangGraph with SQLite checkpointer (thread_id = conversation id); interrupt() for HITL |
 | 2 | KB crawler | Done: ADR-002 | docs/adr/002-kb-ingestion.md (D1-D8); see "KB snapshot" below. Redirects are recorded as failures, not followed (following one was tried and dropped, see below) |
 | 3 | Agent breakdown + orchestration | Decided: ADR-003 | Fixed sequential pipeline guardrail_in → triage → diagnostics → knowledge → resolution → guardrail_out (knowledge uses telemetry findings); approvals run as their own graph so the chat continues |
-| 4 | LLM provider + models | Decided: ADR-004 | Gemini Flash-Lite (free tier), Groq gpt-oss-120b fallback on availability errors (429, 5xx, timeouts), behind one get_llm() |
+| 4 | LLM provider + models | Decided: ADR-004 | Gemini Flash-Lite (free tier), Groq gpt-oss-120b fallback on availability errors (429, 5xx, timeouts), behind one llm.call() |
 | 5 | Chunking | Decided: ADR-005 | H2/H3 sections (merge < ~50 tokens, split > ~400), `title > section` prefix, slug/section/url metadata; policies too |
 | 6 | Retrieval stack (embeddings, BM25, fusion, reranker, threshold) | Decided: ADR-006 | Qdrant (embedded) bge-small dense + BM25 sparse, RRF top 20, MiniLM cross-encoder top 5, refusal threshold tuned on the 35 questions (-3.0); two-stage search: question + one per telemetry finding |
 | 7 | Storage (conversations, approvals, traces) | Decided: ADR-007 | One SQLite file: LangGraph checkpointer + `approvals` + `tickets_created` tables |

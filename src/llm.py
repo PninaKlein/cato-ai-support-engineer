@@ -34,20 +34,27 @@ def _structured(model, schema: type[BaseModel]):
     return model.with_structured_output(schema, include_raw=True)
 
 
-def get_llm(schema: type[BaseModel]):
-    """Runnable returning {"raw", "parsed", "parsing_error"} for `schema`."""
-    gemini, groq = _models()
-    return _structured(gemini, schema).with_fallbacks(
-        [_structured(groq, schema)], exceptions_to_handle=FALLBACK_ERRORS
-    )
+def fallback_reason(e: Exception) -> str:
+    """Why the primary was skipped, for the trace row."""
+    if isinstance(e, ModelRateLimitError):
+        return "rate limit (429)"
+    if isinstance(e, (ModelTimeoutError, httpx.TimeoutException)):
+        return "timeout"
+    return f"server error ({getattr(e, 'code', None) or getattr(e, 'status_code', None) or '5xx'})"
 
 
 def call(schema: type[BaseModel], system: str, user: str, *, conversation_id: str, turn: int, step: str):
     """One structured LLM call with one `llm` trace row. Raises if it fails or doesn't parse."""
     start = time.monotonic()
-    out, error = None, None
+    out, error, reason = None, None, None
+    messages = [("system", system), ("human", user)]
     try:
-        out = get_llm(schema).invoke([("system", system), ("human", user)])
+        primary, fallback = (_structured(m, schema) for m in _models())
+        try:
+            out = primary.invoke(messages)
+        except FALLBACK_ERRORS as e:
+            reason = fallback_reason(e)
+            out = fallback.invoke(messages)
         if out["parsed"] is None:
             raise ValueError(f"unparseable LLM output: {out['parsing_error']}")
         return out["parsed"]
@@ -62,6 +69,7 @@ def call(schema: type[BaseModel], system: str, user: str, *, conversation_id: st
             output={
                 "model": getattr(raw, "response_metadata", {}).get("model_name"),
                 "parsed": out["parsed"].model_dump(mode="json") if out and out["parsed"] else None,
+                "fallback_reason": reason,
             },
             error=error,
             latency_ms=round((time.monotonic() - start) * 1000),

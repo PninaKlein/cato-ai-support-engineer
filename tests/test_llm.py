@@ -49,31 +49,43 @@ def test_gemini_rate_limit_and_server_error_classes_are_caught():
     assert issubclass(GoogleAPIError, llm.FALLBACK_ERRORS)
 
 
-def test_rate_limit_falls_back_to_groq(fake_providers):
-    fake_providers["primary"] = _fail(ModelRateLimitError("429"))
-    out = llm.get_llm(Answer).invoke([("human", "hi")])
-    assert out["parsed"].text == "groq" and fake_providers["calls"] == ["gemini", "groq"]
+def _call():
+    return llm.call(Answer, "sys", "user", conversation_id="c1", turn=1, step="triage").text
 
 
-@pytest.mark.parametrize("exc", [
-    GoogleAPIError(code=503, response_json={"error": {"message": "high demand", "status": "UNAVAILABLE"}}),
-    httpx.ReadTimeout("timed out"),
+def _trace_output() -> dict:
+    conn = storage.connect()
+    try:
+        return json.loads(conn.execute("SELECT output FROM traces ORDER BY id DESC").fetchone()[0])
+    finally:
+        conn.close()
+
+
+@pytest.fixture(autouse=True)
+def temp_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.sqlite")
+
+
+@pytest.mark.parametrize("exc, reason", [
+    (ModelRateLimitError("429"), "rate limit (429)"),
+    (GoogleAPIError(code=503, response_json={"error": {"message": "high demand", "status": "UNAVAILABLE"}}),
+     "server error (503)"),
+    (httpx.ReadTimeout("timed out"), "timeout"),
 ])
-def test_unavailable_gemini_falls_back_to_groq(fake_providers, exc):
+def test_unavailable_gemini_falls_back_to_groq_with_reason(fake_providers, exc, reason):
     fake_providers["primary"] = _fail(exc)
-    out = llm.get_llm(Answer).invoke([("human", "hi")])
-    assert out["parsed"].text == "groq" and fake_providers["calls"] == ["gemini", "groq"]
+    assert _call() == "groq" and fake_providers["calls"] == ["gemini", "groq"]
+    assert _trace_output()["fallback_reason"] == reason
 
 
 def test_other_errors_do_not_fall_back(fake_providers):
     fake_providers["primary"] = _fail(ModelAuthenticationError("bad key"))
     with pytest.raises(ModelAuthenticationError):
-        llm.get_llm(Answer).invoke([("human", "hi")])
+        _call()
     assert fake_providers["calls"] == ["gemini"]
 
 
-def test_call_writes_llm_trace_row(fake_providers, tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.sqlite")
+def test_call_writes_llm_trace_row(fake_providers):
     assert llm.call(Answer, "sys", "user", conversation_id="c1", turn=2, step="triage").text == "gemini"
     conn = storage.connect()
     try:
@@ -81,4 +93,4 @@ def test_call_writes_llm_trace_row(fake_providers, tmp_path, monkeypatch):
     finally:
         conn.close()
     assert row[:4] == ("c1", 2, "triage", "llm") and row[5] is None and row[6] == 7
-    assert json.loads(row[4]) == {"model": "fake", "parsed": {"text": "gemini"}}
+    assert json.loads(row[4]) == {"model": "fake", "parsed": {"text": "gemini"}, "fallback_reason": None}

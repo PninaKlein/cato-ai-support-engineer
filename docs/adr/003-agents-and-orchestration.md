@@ -35,4 +35,4 @@ Knowledge runs after diagnostics, not in parallel, so telemetry findings (e.g. B
 - Deterministic agents are testable without an LLM and every step is traceable.
 
 ## Consequences
-Routing is rule-based (intent → tools). A supervisor would be the next step if intents grow.
+Routing is rule-based (intent → tools). The site is resolved by rule too: the one named in the message (if the customer owns it), else the previous turn's, else the account's only site. A supervisor would be the next step if intents grow.

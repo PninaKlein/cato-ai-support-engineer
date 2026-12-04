@@ -119,16 +119,25 @@ def triage(state: TurnState) -> dict:
         sites = [{"site_id": s.site_id, "name": s.name, "type": s.connection_type} for s in r.data.sites] if r.ok else []
     user = (f"Customer sites: {json.dumps(sites)}\nguardrail_flags: {json.dumps(state.flags)}\n\n"
             f"{_untrusted(state.message)}")
+    errors = state.errors
     try:
         result = llm.call(Triage, TRIAGE_PROMPT, user, conversation_id=state.conversation_id, turn=state.turn, step="triage")
     except Exception as e:
-        return {
-            "triage": Triage(product_area="other", priority="P3", site_id=None, needs_scoping=True, summary="triage unavailable"),
-            "errors": state.errors + [f"triage: {type(e).__name__}"],
-        }
-    if result.site_id not in {s["site_id"] for s in sites}:
-        result.site_id = None  # never trust a site the customer doesn't own
-    return {"triage": result}
+        result = Triage(product_area="other", priority="P3", site_id=None, needs_scoping=True, summary="triage unavailable")
+        errors = errors + [f"triage: {type(e).__name__}"]
+    result.site_id, source = _resolve_site(result.site_id, state.site_id, [s["site_id"] for s in sites])
+    return {"triage": result, "errors": errors, "site_id": result.site_id, "site_source": source}
+
+
+def _resolve_site(named: str | None, previous: str | None, own: list[str]) -> tuple[str | None, str | None]:
+    """By rule, not by the LLM: the site in this message, else the previous turn's, else the only one."""
+    if named in own:  # never trust a site the customer doesn't own
+        return named, "message"
+    if previous in own:
+        return previous, "previous_turn"
+    if len(own) == 1:
+        return own[0], "only_site"
+    return None, None
 
 
 def _findings(evidence: list[Evidence]) -> list[str]:
