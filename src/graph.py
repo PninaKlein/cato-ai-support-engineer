@@ -56,5 +56,6 @@ def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnRe
         action=s.resolution.action, citations=s.resolution.citations,
         customer_id=s.identity.customer_id if s.identity else None,
         tier=s.identity.tier if s.identity else None, errors=s.errors, flags=s.flags,
-        approval_id=s.approval_id,
+        approval_id=s.approval_id, diagnostics=s.diagnostics,
+        sources={c.slug: c.url for c in s.knowledge.excerpts} if s.knowledge else {},
     )

@@ -13,7 +13,7 @@ Budget is zero: the project must run on free tiers. A full eval run is about 170
 4. **Local Ollama**: unlimited, offline / slower, weaker structured output.
 
 ## Decision
-Gemini Flash-Lite as primary, Groq `gpt-oss-120b` as automatic fallback on rate-limit errors, behind one `get_llm()` function chosen by config. Embeddings and reranker run locally (ADR-006).
+Gemini Flash-Lite as primary, Groq `gpt-oss-120b` as automatic fallback on rate-limit errors, behind one `llm.call()` function chosen by config. Embeddings and reranker run locally (ADR-006).
 Fallback covers availability errors, not just rate limits: 429, 5xx (e.g. 503 "high demand") and timeouts (amended 2026-12-04).
 
 ## Why

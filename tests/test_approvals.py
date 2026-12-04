@@ -28,9 +28,11 @@ def test_rejected_request_is_never_executed():
     assert row["status"] == "rejected" and row["note"] == "no qualifying outage" and row["executed_at"] is None
 
 
-def test_edit_replaces_the_payload():
+def test_edit_keeps_original_and_edited_payloads():
     row = approvals.decide(_file(), "edited", reviewer="r", payload={"details": "INC-4471, $2,400"})
-    assert row["payload"] == {"details": "INC-4471, $2,400"} and row["executed_at"]
+    assert row["payload"] == {"customer_id": "ACC-1011", "details": "INC-4471"}
+    assert row["edited_payload"] == {"details": "INC-4471, $2,400"} and row["executed_at"]
+    assert [a["id"] for a in approvals.decided()] == [row["id"]]
 
 
 def test_decision_after_restart_resumes_the_graph():

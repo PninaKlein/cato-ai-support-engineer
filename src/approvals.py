@@ -34,8 +34,8 @@ def _apply(state: ApprovalState) -> dict:
     try:
         with conn:
             conn.execute(
-                "UPDATE approvals SET status = ?, reviewer = ?, note = ?, decided_at = ?,"
-                " payload = COALESCE(?, payload) WHERE id = ?",
+                "UPDATE approvals SET status = ?, reviewer = ?, note = ?, decided_at = ?, edited_payload = ?"
+                " WHERE id = ?",
                 (d["status"], d["reviewer"], d.get("note"), storage.now(),
                  json.dumps(d["payload"]) if d.get("payload") else None, approval_id),
             )
@@ -73,16 +73,27 @@ def get(approval_id: str) -> dict | None:
         row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
     finally:
         conn.close()
-    return dict(row) | {"payload": json.loads(row["payload"])} if row else None
+    if row is None:
+        return None
+    edited = row["edited_payload"]
+    return dict(row) | {"payload": json.loads(row["payload"]), "edited_payload": json.loads(edited) if edited else None}
+
+
+def _ids(where: str, limit: int = 100) -> list[str]:
+    conn = storage.connect()
+    try:
+        return [r[0] for r in conn.execute(f"SELECT id FROM approvals WHERE {where} LIMIT ?", (limit,))]
+    finally:
+        conn.close()
 
 
 def pending() -> list[dict]:
-    conn = storage.connect()
-    try:
-        ids = [r[0] for r in conn.execute("SELECT id FROM approvals WHERE status = 'pending' ORDER BY created_at")]
-    finally:
-        conn.close()
-    return [get(i) for i in ids]
+    return [get(i) for i in _ids("status = 'pending' ORDER BY created_at")]
+
+
+def decided(limit: int = 20) -> list[dict]:
+    """Most recent decisions first."""
+    return [get(i) for i in _ids("status != 'pending' ORDER BY decided_at DESC", limit)]
 
 
 def file(conversation_id: str, turn: int, action: str, payload: dict) -> str:
@@ -104,7 +115,8 @@ def file(conversation_id: str, turn: int, action: str, payload: dict) -> str:
 
 def decide(approval_id: str, status: Decision, reviewer: str, note: str | None = None,
            payload: dict | None = None) -> dict:
-    """Reviewer decision: resumes the request's graph (works after a restart)."""
+    """Reviewer decision: resumes the request's graph (works after a restart). An edit keeps the original
+    payload and stores the reviewer's version in edited_payload."""
     row = get(approval_id)
     if row is None or row["status"] != "pending":
         raise ValueError(f"{approval_id} is not pending")

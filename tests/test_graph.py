@@ -10,6 +10,7 @@ from src.ingestion.chunk import Chunk
 from src.retrieval import Hit, SearchResult
 from src.agents import nodes
 from src.graph import run_turn
+from src.steps import turn_steps
 
 SC01_EMAIL = "tal.kowalski@atlas-eng.com"
 SC01_MESSAGE = (
@@ -123,6 +124,33 @@ def test_site_of_another_customer_is_dropped(fake_llm):
     assert diag["diagnostics"]["note"] == "no site identified; ask which site"
 
 
+def _site_tool_calls(turn: int) -> set[str]:
+    return {json.loads(r["input"])["site_id"] for r in _rows("tool")
+            if r["turn"] == turn and r["step"] in ("get_site_status", "get_bgp_status")}
+
+
+def test_turn_2_without_a_site_reuses_the_previous_turns_site(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # triage names S-1007-01
+    fake_llm.triage = fake_llm.triage.model_copy(update={"site_id": None, "summary": "1,100 prefixes a problem?"})
+    run_turn("c1", SC01_EMAIL, "We advertise around 1,100 prefixes. Is that a problem?")
+    assert _site_tool_calls(2) == {"S-1007-01"}
+    triage = json.loads([r for r in _rows("agent") if r["step"] == "triage"][-1]["output"])
+    assert (triage["site_id"], triage["site_source"]) == ("S-1007-01", "previous_turn")
+
+
+def test_a_site_named_in_the_new_message_wins(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    fake_llm.triage = fake_llm.triage.model_copy(update={"site_id": "S-1007-02"})
+    run_turn("c1", SC01_EMAIL, "And our second office?")
+    assert _site_tool_calls(2) == {"S-1007-02"}
+
+
+def test_single_site_account_defaults_to_its_site(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"site_id": None})
+    run_turn("c1", "hana.iyer@verdantfoods.com", "Our BGP session keeps dropping")
+    assert _site_tool_calls(1) == {"S-1006-01"}
+
+
 def test_unknown_requester_gets_no_telemetry(fake_llm):
     r = run_turn("c1", "someone@gmail.com", "Reset MFA for our admin please")
     assert r.customer_id is None
@@ -137,6 +165,20 @@ def test_knowledge_hits_reach_resolution(fake_llm, fake_search):
         ("BGP session flapped 11 times in 24h, last error Hold Timer Expired", None),
     ]
     assert '"id": "xops-network-playbook-bgp-prefix-exhaustion"' in fake_llm.prompts[-1]
+
+
+def test_turn_result_and_steps_for_the_ui(fake_llm):
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    assert r.sources == {"xops-network-playbook-bgp-prefix-exhaustion": "u"}
+    assert "BGP route limit reached: routes_count 1024/1024" in r.diagnostics.findings
+    nodes = turn_steps("c1", 1)
+    assert [n["step"] for n in nodes] == ["guardrail_in", "triage", "diagnostics", "knowledge", "resolution", "guardrail_out"]
+    assert [s["step"] for s in nodes[2]["sub"]] == ["get_site_status", "get_bgp_status", "get_events"]
+    steps = {s["step"]: s["detail"] for s in nodes}
+    assert steps["guardrail_in"] == "account ACC-1007 Standard; flags: none"
+    assert steps["triage"].startswith("routing · P2 · site S-1007-01 (message)")
+    assert steps["knowledge"] == "ok; chunks: xops-network-playbook-bgp-prefix-exhaustion#2"
+    assert steps["guardrail_out"] == "action needs_info; issues: none"
 
 
 def test_only_returned_sources_can_be_cited(fake_llm):

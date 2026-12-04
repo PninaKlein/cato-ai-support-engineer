@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     turn INTEGER NOT NULL,
     action TEXT NOT NULL CHECK (action IN ('credit', 'mfa_reset', 'verdict_override')),
     payload TEXT NOT NULL,
+    edited_payload TEXT,
     status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'edited', 'rejected')),
     reviewer TEXT,
     note TEXT,
@@ -50,6 +51,8 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.execute(_TRACES)
     conn.execute(_APPROVALS)
+    if "edited_payload" not in [r[1] for r in conn.execute("PRAGMA table_info(approvals)")]:  # older dev databases
+        conn.execute("ALTER TABLE approvals ADD COLUMN edited_payload TEXT")
     return conn
 
 
