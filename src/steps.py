@@ -10,8 +10,11 @@ def _detail(step: str, kind: str, out: dict | None, error) -> str:
         return f"error: {error}"
     out = out or {}
     if kind == "llm":
-        reason = out.get("fallback_reason")
-        return f"model: {out.get('model')}" + (f" (fallback: {reason})" if reason else "")
+        reason, retries = out.get("fallback_reason"), out.get("retries") or []
+        text = f"model: {out.get('model')}"
+        if retries:
+            text += f" (retried {len(retries)}×: {', '.join(sorted(set(retries)))})"
+        return text + (f" (fallback: {reason})" if reason else "")
     if kind == "tool":
         return "ok"
     if kind == "retrieval":

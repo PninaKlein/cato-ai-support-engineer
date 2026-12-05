@@ -25,6 +25,11 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"  # ADR-004 primary
 GROQ_MODEL = "openai/gpt-oss-120b"  # ADR-004 fallback on rate limits
 LLM_TEMPERATURE = 0.0
 LLM_TIMEOUT_S = 30.0
+LLM_RETRIES = 2  # Gemini 5xx (e.g. 503 overloaded) retries before falling back to Groq
+LLM_RETRY_BACKOFF_S = 2.0  # waits 2 s, then 4 s
+RESOLUTION_MAX_CHARS = 20_000  # resolution prompt cap: Groq's free tier rejects ~25k+ chars (413)
+CONTEXT_EVENTS = 15  # newest events per get_events call sent to resolution
+CONTEXT_MESSAGE_CHARS = 800  # earlier messages are cut to this length in the resolution prompt
 
 DIAG_EVENTS_WINDOW_H = 168  # how far back diagnostics reads events
 

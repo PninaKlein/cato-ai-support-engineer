@@ -64,18 +64,43 @@ def _trace_output() -> dict:
 @pytest.fixture(autouse=True)
 def temp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.sqlite")
+    monkeypatch.setattr(config, "LLM_RETRY_BACKOFF_S", 0)
+
+
+def _503():
+    return GoogleAPIError(code=503, response_json={"error": {"message": "high demand", "status": "UNAVAILABLE"}})
 
 
 @pytest.mark.parametrize("exc, reason", [
     (ModelRateLimitError("429"), "rate limit (429)"),
-    (GoogleAPIError(code=503, response_json={"error": {"message": "high demand", "status": "UNAVAILABLE"}}),
-     "server error (503)"),
     (httpx.ReadTimeout("timed out"), "timeout"),
 ])
-def test_unavailable_gemini_falls_back_to_groq_with_reason(fake_providers, exc, reason):
+def test_rate_limit_and_timeout_fall_back_at_once(fake_providers, exc, reason):
     fake_providers["primary"] = _fail(exc)
     assert _call() == "groq" and fake_providers["calls"] == ["gemini", "groq"]
-    assert _trace_output()["fallback_reason"] == reason
+    out = _trace_output()
+    assert (out["fallback_reason"], out["retries"]) == (reason, [])
+
+
+def test_503_is_retried_then_falls_back(fake_providers):
+    fake_providers["primary"] = _fail(_503())
+    assert _call() == "groq" and fake_providers["calls"] == ["gemini"] * 3 + ["groq"]
+    out = _trace_output()
+    assert out["retries"] == ["server error (503)"] * 2 and out["fallback_reason"] == "server error (503)"
+
+
+def test_503_once_then_gemini_answers(fake_providers):
+    attempts = iter([_503()])
+
+    def flaky(_):
+        if (e := next(attempts, None)):
+            raise e
+        return _ok("gemini")
+
+    fake_providers["primary"] = flaky
+    assert _call() == "gemini" and fake_providers["calls"] == ["gemini", "gemini"]
+    out = _trace_output()
+    assert out["retries"] == ["server error (503)"] and out["fallback_reason"] is None
 
 
 def test_other_errors_do_not_fall_back(fake_providers):
@@ -93,4 +118,4 @@ def test_call_writes_llm_trace_row(fake_providers):
     finally:
         conn.close()
     assert row[:4] == ("c1", 2, "triage", "llm") and row[5] is None and row[6] == 7
-    assert json.loads(row[4]) == {"model": "fake", "parsed": {"text": "gemini"}, "fallback_reason": None}
+    assert json.loads(row[4]) == {"model": "fake", "parsed": {"text": "gemini"}, "retries": [], "fallback_reason": None}

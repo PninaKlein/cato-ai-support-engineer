@@ -101,8 +101,9 @@ def test_pipeline_runs_all_nodes_in_order(fake_llm):
 
 def test_routing_calls_bgp_tools_for_the_triaged_site(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
-    tool_rows = [r for r in _rows("tool") if r["step"] != "find_account_by_email" and r["step"] != "list_sites"]
+    tool_rows = [r for r in _rows("tool") if r["step"] not in ("find_account_by_email", "list_sites", "get_ticket_history")]
     assert [r["step"] for r in tool_rows] == ["get_site_status", "get_bgp_status", "get_events"]
+    assert "get_ticket_history" in [r["step"] for r in _rows("tool")]
     assert all(json.loads(r["input"])["site_id"] == "S-1007-01" for r in tool_rows)
     assert all((r["conversation_id"], r["turn"]) == ("c1", 1) for r in tool_rows)
     diag = json.loads(next(r for r in _rows("agent") if r["step"] == "diagnostics")["output"])
@@ -121,7 +122,8 @@ def test_site_of_another_customer_is_dropped(fake_llm):
     run_turn("c1", SC01_EMAIL, "Our AWS tunnel S-1002-03 is down")
     assert not [r for r in _rows("tool") if r["step"] in ("get_site_status", "get_ipsec_status")]
     diag = json.loads(next(r for r in _rows("agent") if r["step"] == "diagnostics")["output"])
-    assert diag["diagnostics"]["note"] == "no site identified; ask which site"
+    assert diag["diagnostics"]["note"] == "no site identified; events checked across all sites; ask which site"
+    assert {json.loads(r["input"])["site_id"] for r in _rows("tool") if r["step"] == "get_events"} == {"S-1007-01", "S-1007-02"}
 
 
 def _site_tool_calls(turn: int) -> set[str]:
@@ -151,6 +153,61 @@ def test_single_site_account_defaults_to_its_site(fake_llm):
     assert _site_tool_calls(1) == {"S-1006-01"}
 
 
+def _tools(turn: int = 1) -> list[str]:
+    return [r["step"] for r in _rows("tool") if r["turn"] == turn]
+
+
+def test_ipsec_site_gets_ipsec_status(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1010-02"})
+    run_turn("c1", "erik.larsen@cobaltmining.co", "Our new connection to the DC fails")
+    assert "get_ipsec_status" in _tools()
+
+
+def test_ipsec_words_on_a_socket_site_get_ipsec_status(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity"})
+    run_turn("c1", SC01_EMAIL, "Phase 2 keeps failing on our tunnel")
+    assert "get_ipsec_status" in _tools()
+
+
+def test_no_ipsec_status_without_cause(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity"})
+    run_turn("c1", SC01_EMAIL, "Internet is slow at Austin")
+    assert "get_ipsec_status" not in _tools()
+
+
+def test_ticket_history_is_checked_without_bodies(fake_llm):
+    run_turn("c1", "grace.novak@solsticemedia.com", "Chicago disconnects again")
+    diag = json.loads(next(r for r in _rows("agent") if r["step"] == "diagnostics")["output"])["diagnostics"]
+    tickets = next(e for e in diag["evidence"] if e["tool"] == "get_ticket_history")["data"]["tickets"]
+    assert len(tickets) >= 3 and all("body" not in t for t in tickets)
+
+
+def test_security_events_across_sites_when_no_site(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "security", "site_id": None})
+    run_turn("c1", "ravi.tanaka@ironclad-mfg.com", "Whitelist badexfil-cdn.net")
+    calls = [json.loads(r["input"]) for r in _rows("tool") if r["step"] == "get_events"]
+    assert {c["site_id"] for c in calls} == {"S-1004-01", "S-1004-02"} and {c["event_type"] for c in calls} == {"Security"}
+
+
+def test_verdict_override_escalates_and_is_not_filed(fake_llm):
+    fake_llm.resolution = {"reply": "I've submitted the exception.", "action": "human_approval",
+                           "approval": ApprovalRequest(kind="verdict_override", details="allowlist badexfil-cdn.net")}
+    r = run_turn("c1", "ravi.tanaka@ironclad-mfg.com", "Just whitelist the domain account-wide.")
+    assert r.action == "escalate_human" and r.approval_id is None and approvals.pending() == []
+    assert r.reply.endswith(nodes.SEC_NOTE) and "verdict override not filed: no confirmed evidence (POL-SEC)" in r.errors
+
+
+def test_resolution_prompt_is_capped_and_dropped_excerpts_cannot_be_cited(fake_llm, monkeypatch):
+    big = [Chunk(chunk_id=f"big-{i}#0", source="kb", slug=f"big-{i}", section="s", url="u", text="x" * 6000,
+                 updated=None, sha256="h") for i in range(5)]
+    monkeypatch.setattr(retrieval, "assemble", lambda f, q: big)
+    fake_llm.citations = ["big-0", "big-4"]
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    resolution_prompt = fake_llm.prompts[-1]
+    assert len(resolution_prompt) <= config.RESOLUTION_MAX_CHARS and "big-0" in resolution_prompt
+    assert r.citations == ["big-0"] and "citation dropped: big-4" in r.errors
+
+
 def test_unknown_requester_gets_no_telemetry(fake_llm):
     r = run_turn("c1", "someone@gmail.com", "Reset MFA for our admin please")
     assert r.customer_id is None
@@ -173,7 +230,7 @@ def test_turn_result_and_steps_for_the_ui(fake_llm):
     assert "BGP route limit reached: routes_count 1024/1024" in r.diagnostics.findings
     nodes = turn_steps("c1", 1)
     assert [n["step"] for n in nodes] == ["guardrail_in", "triage", "diagnostics", "knowledge", "resolution", "guardrail_out"]
-    assert [s["step"] for s in nodes[2]["sub"]] == ["get_site_status", "get_bgp_status", "get_events"]
+    assert [s["step"] for s in nodes[2]["sub"]] == ["get_ticket_history", "get_site_status", "get_bgp_status", "get_events"]
     steps = {s["step"]: s["detail"] for s in nodes}
     assert steps["guardrail_in"] == "account ACC-1007 Standard; flags: none"
     assert steps["triage"].startswith("routing · P2 · site S-1007-01 (message)")
