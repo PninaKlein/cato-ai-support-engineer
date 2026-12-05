@@ -130,6 +130,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [x] Conversation memory (ADR-013) + recorded conversations SC-01 / SC-03 / SC-05 with trace export and replay
   (feat/recorded-conversations): chat-turn history, `told` record, short repeat notices, area kept on network
   drift; eval gains no_repeat + responsive. Repetition SC-01 92% -> 15%, SC-03 100% -> 39%.
+- [x] Docker (feat/docker): Dockerfile (python:3.12-slim, models baked into /opt/models via MODELS_DIR, non-root,
+  healthcheck), docker-compose.yml (app + `cato-var` volume), docker-compose.qdrant.yml (Qdrant server). Verified:
+  build 76 s / 1.86 GB, 210 tests in the container, healthy in ~8 s, SC-01 turn, restart keeps state, server Qdrant
+  loads 10,687 points. Docker CLI is in ~/.docker/bin (not on the agent shell's PATH by default).
 - [ ] Later, if time: simulated customer picks the next follow-up by its `if_agent` condition (small LLM
   classifier on Groq, ~1 call per turn), ending the scenario when none applies; keep fixed order as a flag.
 - [ ] CI (ci/setup is local only: token lacks `workflow` scope),
