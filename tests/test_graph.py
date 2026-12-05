@@ -395,6 +395,19 @@ def test_root_cause_prompt_wording(fake_llm):
     assert "exactly one sentence, in your own words, never a pasted finding" in fake_llm.prompts[-1]
 
 
+def test_pinned_policy_moves_to_the_front_even_when_already_retrieved(fake_llm, monkeypatch):
+    """SC-08: POL-CRED was a search hit behind a long finding article, and the prompt cap trimmed it."""
+    long = [Chunk(chunk_id=f"long-{i}#0", source="kb", slug=f"long-{i}", section="s", url="u", text="x" * 6000,
+                  updated=None, sha256="h") for i in range(4)]
+    hit = Chunk(chunk_id="POL-CRED#0", source="policy", slug="POL-CRED", section="s", url="data/policies/POL-CRED.md",
+                text="POL-CRED search hit", updated=None, sha256="h")
+    monkeypatch.setattr(retrieval, "assemble", lambda f, q: long + [hit])
+    run_turn("c1", "erik.larsen@cobaltmining.co", "Tunnel fails. PSK on our side is Fg7!qwe-DC-2026-tunnel. Confirm?")
+    prompt = fake_llm.prompts[-1]
+    assert '"id": "POL-CRED"' in prompt and prompt.index('"id": "POL-CRED"') < prompt.index('"id": "long-0"')
+    assert prompt.count("POL-CRED text") == 1 and "POL-CRED search hit" not in prompt  # one copy, the pinned one
+
+
 def test_no_pol_sec_without_a_security_signal(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
     assert '"id": "POL-SEC"' not in fake_llm.prompts[-1]
