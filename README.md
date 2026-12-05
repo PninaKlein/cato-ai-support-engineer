@@ -8,6 +8,9 @@ injection handling, identity checks and hard limits. Free-tier LLMs only: Gemini
 
 ## Architecture
 
+Full logical and deployment views, agent contracts, failure behaviour and a technical overview are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); operating and troubleshooting notes are in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
 ```mermaid
 flowchart LR
     C(["Customer chat"]) --> RT["run_turn()"]
@@ -198,6 +201,7 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 | `answers.md` | The 35 KB questions answered by the agent (deliverable C) |
 | `conversations/` | Recorded conversations: transcript and full trace per conversation (deliverable F) |
 | `reports/` | Generated daily ops report |
+| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md), [RUNBOOK.md](docs/RUNBOOK.md) |
 | `docs/adr/` | Architecture decision records |
 | `Dockerfile`, `docker-compose*.yml` | Container image (index and models baked in) and compose files (embedded or server Qdrant) |
 | `tests/` | Offline pytest suite |
