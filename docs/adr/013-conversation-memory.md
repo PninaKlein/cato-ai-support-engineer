@@ -12,7 +12,7 @@ Recorded conversations were repetitive: every turn re-ran triage, telemetry and 
 3. **Carry the previous turn's evidence forward**: fewer re-fetches / stale telemetry could be cited as current.
 
 ## Decision
-Option 1. Resolution receives the last six messages as chat turns (customer ones still delimited as untrusted) and a `conversation_memory` with what the customer was already told and the findings that are new this turn; the per-turn rules apply only to new items. Triage receives the last four messages so it reads follow-ups in context. guardrail_out updates `told` from the final reply (ticket ids, the "Root cause:" sentence, citations); a reply replaced by a guardrail does not count as telling.
+Option 1. Resolution receives the last six messages as chat turns (customer ones still delimited as untrusted) and a `conversation_memory` with what the customer was already told and the findings that are new this turn; the per-turn rules apply only to new items. Triage receives the last four messages so it reads follow-ups in context. guardrail_out updates `told` from the final reply (ticket ids, the "Root cause:" sentence, citations, fixed notices); a reply replaced by a guardrail does not count as telling. The fixed MFA-refusal, credit and security notices are sent in full once, then as a one-line reference.
 
 ## Why
 - Fixes the repetition at its source without spending LLM quota (ADR-004).

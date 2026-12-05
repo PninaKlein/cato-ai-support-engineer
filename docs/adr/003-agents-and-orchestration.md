@@ -18,10 +18,10 @@ A fixed LangGraph pipeline per customer turn:
 | Agent | Does | LLM? |
 |---|---|---|
 | guardrail_in | redact secrets, flag injection, load identity from accounts.csv | no |
-| triage | intent, priority, product area, site, scoping needed? | yes |
+| triage | intent, priority, product area, site, scoping needed? (reads the last 4 messages for context, ADR-013) | yes |
 | diagnostics | picks and calls telemetry tools for the intent/site; states findings by rule | no |
 | knowledge | hybrid retrieval over KB + policies (query: message + triage summary + findings) | no |
-| resolution | drafts the cited reply and chooses the action | yes |
+| resolution | drafts the cited reply and chooses the action (earlier turns as chat messages + what the customer was already told, ADR-013) | yes |
 | guardrail_out | citation check, redaction, hard limits and forced actions (injection, verdict override, repeat contact), files approvals, opens or moves the escalation ticket | no |
 
 Approval-gated actions (credits, MFA resets, verdict overrides) do not pause the conversation: resolution files the request, which runs as its own small graph (thread id = approval id) that waits in `interrupt()` until a reviewer approves, edits or rejects. The customer keeps getting answers meanwhile, as the brief requires.

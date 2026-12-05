@@ -125,7 +125,14 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [x] Daily ops report (ADR-012, feat/ops-report): `build_ops_report(as_of)` -> reports/ops-<date>.md + "Ops report"
   tab; queue, first-response SLA (on track / at risk / breached from sla_policy.md), escalations with reasons
   from traces, pending approvals with age and unverified label. Agent records stamped with config.NOW.
-- [ ] answers.md (35 questions through run_turn), CI (ci/setup is local only: token lacks `workflow` scope),
+- [x] answers.md (PR #16): 35 questions through run_turn() as ACC-1011 (healthy, two sites); 34/35 cite a gold
+  article; ticket history only for site / account questions; citations deduplicated; manifest contact redacted.
+- [x] Conversation memory (ADR-013) + recorded conversations SC-01 / SC-03 / SC-05 with trace export and replay
+  (feat/recorded-conversations): chat-turn history, `told` record, short repeat notices, area kept on network
+  drift; eval gains no_repeat + responsive. Repetition SC-01 92% -> 15%, SC-03 100% -> 39%.
+- [ ] Later, if time: simulated customer picks the next follow-up by its `if_agent` condition (small LLM
+  classifier on Groq, ~1 call per turn), ending the scenario when none applies; keep fixed order as a flag.
+- [ ] CI (ci/setup is local only: token lacks `workflow` scope),
   recorded conversations, ops report
 - [ ] Docs, diagrams, Docker, optional GitHub Action re-crawl; demo rehearsal
 
@@ -151,6 +158,7 @@ contracts, justified orchestration, behaviour under partial failure) that:
 | 10 | Guardrails | Decided: ADR-010 | Deterministic: redaction before the graph and in trace(), injection flags + delimited untrusted text, identity from accounts.csv, citation check, approval-gated actions. Flags only in guardrail_in; injection forces escalate_human; approvals filed by guardrail_out via a typed `Resolution.approval`; execution simulated. Unverified MFA requests filed as `verified: false`; verdict overrides escalate (never filed); repeat contact (2+ same-area tickets for the site in 30 days from config.NOW) forces escalate_human |
 | 11 | Eval harness | Decided: ADR-011 | Scripted customer replay + rule scoring + Groq LLM judge (12 x 3 runs, report with progress table); recall@5/MRR on own gold labels; no-LLM tests in CI planned (workflow on local ci/setup, not pushed) |
 | 12 | Ops report | Decided: ADR-012 | `build_ops_report(as_of=config.NOW)` -> reports/ops-<date>.md + Ops report tab; SLA parsed from sla_policy.md, UTC business hours, at risk at 75% |
+| 13 | Conversation memory | Decided: ADR-013 | Earlier turns as chat messages (resolution 6, triage 4) + rule-based `told` record; per-turn rules only for new items |
 
 ## Known limitations
 - No incident-records tool: claimed incidents (e.g. INC-4471 in SC-03) cannot be verified against Cato records, so
