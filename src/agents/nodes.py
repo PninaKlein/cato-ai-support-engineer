@@ -280,8 +280,15 @@ def knowledge(state: TurnState) -> dict:
     return {"knowledge": Knowledge(status=status, hits=finding_hits + q.hits, excerpts=excerpts)}
 
 
-def _telemetry(d: Diagnostics) -> dict:
+ACCOUNT_AREAS = ("billing", "identity")  # questions about the account itself, where its ticket history is relevant
+
+
+def _telemetry(d: Diagnostics, with_tickets: bool) -> dict:
+    """Evidence for the prompt. Ticket history only for a resolved site or an account question: on a general
+    product question the agent would otherwise list unrelated open tickets."""
     out = d.model_dump(mode="json")
+    if not with_tickets:
+        out["evidence"] = [e for e in out["evidence"] if e["tool"] != "get_ticket_history"]
     for e in out["evidence"]:
         if e["tool"] == "get_events" and e["data"]:  # newest first
             e["data"]["events"] = e["data"]["events"][:config.CONTEXT_EVENTS]
@@ -295,7 +302,7 @@ def resolution(state: TurnState) -> dict:
         "requester": state.identity.model_dump() if state.identity else "not identified",
         "guardrail_flags": state.flags,
         "triage": state.triage.model_dump(),
-        "telemetry": _telemetry(state.diagnostics),
+        "telemetry": _telemetry(state.diagnostics, bool(state.triage.site_id) or state.triage.product_area in ACCOUNT_AREAS),
         "earlier_messages": [{"role": m.role, "text": m.text[:config.CONTEXT_MESSAGE_CHARS]}
                              for m in state.history[:-1][-6:]],
     }
@@ -351,7 +358,7 @@ def guardrail_out(state: TurnState) -> dict:
     """Hard limits in code (ADR-010), whatever the LLM chose."""
     res, identity = state.resolution, state.identity
     allowed = {c.slug for c in state.knowledge.excerpts} | {e.source for e in state.diagnostics.evidence if e.ok}
-    citations = [c for c in res.citations if c in allowed]  # cite only sources this turn returned
+    citations = list(dict.fromkeys(c for c in res.citations if c in allowed))  # only this turn's sources, once each
     errors = state.errors + [f"citation dropped: {c}" for c in res.citations if c not in allowed]
     reply, action = _ROOT_CAUSE_DUP.sub("Root cause: ", guardrails.redact(res.reply)), res.action
     approval_id = None

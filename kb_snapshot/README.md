@@ -19,7 +19,7 @@ raw Markdown exactly as the site served it.
 | `manifest.json` | crawl times, User-Agent, llms.txt sha256, and per article: slug, url, title, updated, published, sha256, bytes, http_status |
 | `failures.jsonl` | the URL that could not be fetched (one line) |
 
-Every `sha256` in the manifest matches its file.
+Every `sha256` in the manifest matches its file. The contact address in the recorded User-Agent is redacted (`contact-redacted`); the crawler reads it from `KB_CRAWLER_CONTACT` in `.env`.
 
 ## Known gaps and quirks
 - **1 of 1537 articles is missing:** `configuring-dts-identity-sso-for-your-account-ea`

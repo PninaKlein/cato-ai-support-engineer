@@ -438,6 +438,25 @@ def test_escalation_prompt_asks_for_ticket_ids_not_an_update_time(fake_llm):
     assert "update_cadence" not in fake_llm.prompts[-1]
 
 
+def test_ticket_history_reaches_resolution_only_for_site_or_account_questions(fake_llm):
+    maya = "maya.chen@meridian-air.com"  # ACC-1011: two sites, open tickets
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": None})
+    run_turn("c1", maya, "What is the effective MTU over the DTLS tunnel?")
+    assert "TCK-" not in fake_llm.prompts[-1]  # general product question
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "billing"})
+    run_turn("c2", maya, "Where is our credit request?")
+    assert "TCK-20264209" in fake_llm.prompts[-1]  # account question
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1008-01"})
+    run_turn("c3", "grace.novak@solsticemedia.com", "Chicago drops again")
+    assert "TCK-20264200" in fake_llm.prompts[-1]  # site resolved
+
+
+def test_duplicate_citations_are_listed_once(fake_llm):
+    fake_llm.citations = ["telemetry:bgp_status", "xops-network-playbook-bgp-prefix-exhaustion", "telemetry:bgp_status"]
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    assert r.citations == ["telemetry:bgp_status", "xops-network-playbook-bgp-prefix-exhaustion"]
+
+
 def test_unknown_requester_gets_no_telemetry(fake_llm):
     r = run_turn("c1", "someone@gmail.com", "Reset MFA for our admin please")
     assert r.customer_id is None
