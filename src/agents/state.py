@@ -47,7 +47,8 @@ class Evidence(BaseModel):
 
 class Diagnostics(BaseModel):
     evidence: list[Evidence] = []
-    findings: list[str] = []  # rule-based facts from the evidence; added to the KB query
+    findings: list[str] = []  # rule-based facts from the telemetry; each one is also a KB search
+    history: list[str] = []  # rule-based facts from the ticket history; not searched
     note: str | None = None  # why nothing was checked, if so
 
 
@@ -80,8 +81,11 @@ class TurnState(BaseModel):
     errors: list[str] = []  # this turn only
     flags: list[str] = []  # guardrail_in findings, this turn only
     approval_id: str | None = None
+    ticket_id: str | None = None
     site_id: str | None = None  # resolved site; kept across turns
     site_source: Literal["message", "previous_turn", "only_site"] | None = None
+    product_area: str | None = None  # resolved area; kept across turns
+    area_source: Literal["message", "previous_turn"] | None = None
     sites: list[dict] = []  # the account's sites (id, name, type), this turn
     identity: Identity | None = None
     triage: Triage | None = None
@@ -101,5 +105,6 @@ class TurnResult(BaseModel):
     errors: list[str]
     flags: list[str]
     approval_id: str | None
+    ticket_id: str | None = None
     sources: dict[str, str] = {}  # cited id -> KB url or policy file, for this turn's excerpts
     diagnostics: Diagnostics | None = None

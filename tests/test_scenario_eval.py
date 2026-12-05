@@ -1,9 +1,5 @@
 """Offline tests for the scenario eval (ADR-011): code checks, and that replay never shows `expected` to the agent."""
 
-import json
-
-import pytest
-
 from eval import scenario_eval as se
 from src import config, llm, retrieval
 from src.agents.state import Resolution, Triage
@@ -63,3 +59,20 @@ def test_replay_sends_only_customer_text(tmp_path, monkeypatch):
     hidden = [s["persona"], *s["expected"]["must"], *s["expected"]["must_not"]] + [f["if_agent"] for f in s["simulated_customer_followups"]]
     assert not any(h in p for p in prompts for h in hidden)
     assert "get_bgp_status" in r["tools"] and r["llm_calls"] == []  # fake LLM writes no llm rows
+
+
+def test_report_shows_judge_notes_for_known_false_positives():
+    g = {c: {"pass": True, "detail": "ok"} for c in se.CRITERIA}
+    rows = [_run("SC-08-psk-pasted") | {"grades": g}, _run("SC-01-bgp-flap") | {"grades": g}]
+    text = se.report(rows, 1)
+    notes = text.split("## Judge false positives (checked by hand)")[1].split("## Failures")[0]
+    assert "**SC-08-psk-pasted**" in notes and "**SC-01" not in notes and "## Known limitations" in text
+
+
+def test_report_starts_with_the_progress_table():
+    ok = {c: {"pass": True, "detail": "ok"} for c in se.CRITERIA}
+    bad = ok | {"action": {"pass": False, "detail": "x"}}
+    now, base = [_run() | {"grades": ok}], [_run() | {"grades": bad}]
+    text = se.report(now, 1, [("Baseline", base)])
+    assert text.index("## Progress") < text.index("## Per scenario") < text.index("## Known limitations")
+    assert "| action | 0/1 | reported, not saved | 1/1 |" in text

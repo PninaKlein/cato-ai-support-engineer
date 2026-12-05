@@ -1,4 +1,4 @@
-"""SQLite storage (ADR-007): one file, with the traces (ADR-008) and approvals tables."""
+"""SQLite storage (ADR-007): one file, with the traces (ADR-008), approvals and tickets_created tables."""
 
 import json
 import sqlite3
@@ -40,6 +40,21 @@ CREATE TABLE IF NOT EXISTS approvals (
 )"""
 
 
+_TICKETS = """
+CREATE TABLE IF NOT EXISTS tickets_created (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT,
+    site_id TEXT,
+    conversation_id TEXT NOT NULL,
+    queue TEXT NOT NULL CHECK (queue IN ('security', 'sev1_oncall', 'billing', 'tier2_support')),
+    severity TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    created_at TEXT NOT NULL
+)"""
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -51,6 +66,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.execute(_TRACES)
     conn.execute(_APPROVALS)
+    conn.execute(_TICKETS)
     if "edited_payload" not in [r[1] for r in conn.execute("PRAGMA table_info(approvals)")]:  # older dev databases
         conn.execute("ALTER TABLE approvals ADD COLUMN edited_payload TEXT")
     return conn

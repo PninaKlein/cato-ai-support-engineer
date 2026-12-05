@@ -3,7 +3,7 @@
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from src import approvals, config
+from src import approvals, config, tickets
 
 APP = str(config.ROOT / "src" / "app.py")
 
@@ -55,3 +55,12 @@ def test_unverified_mfa_request_is_labelled():
                                           "details": "CEO MFA", "verified": False, "flags": []})
     at = _app()
     assert any("unverified" in m.value and "unidentified sender" in m.value for m in at.markdown)
+
+
+def test_tickets_tab_lists_open_tickets():
+    tid, status, _ = tickets.open_or_get("c1", 1, "security", account_id="ACC-1004", site_id=None, severity="P2",
+                                       summary="C2 allowlist request", evidence={"findings": [], "citations": ["POL-SEC"]})
+    at = _app()
+    assert status == "created" and "Tickets (1)" in [t.label for t in at.tabs]
+    [df] = [d.value for d in at.dataframe if "queue" in d.value.columns]
+    assert list(df["id"]) == [tid] and list(df["queue"]) == ["security"]
