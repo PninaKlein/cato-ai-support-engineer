@@ -46,7 +46,7 @@ ESCALATION_WINDOW_H = 24  # escalations listed in the report: this many hours be
 # Retrieval (ADR-005, ADR-006). Models run via fastembed (ONNX), cached in var/models.
 KB_SNAPSHOT_DIR = ROOT / "kb_snapshot"
 INDEX_DIR = ROOT / "index"
-MODELS_DIR = ROOT / "var" / "models"
+MODELS_DIR = Path(os.getenv("MODELS_DIR", ROOT / "var" / "models"))  # the Docker image bakes them into /opt/models
 QDRANT_PATH = ROOT / "var" / "qdrant"
 QDRANT_URL = os.getenv("QDRANT_URL")  # set to use a Qdrant server instead of embedded mode
 EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")

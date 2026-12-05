@@ -1,0 +1,12 @@
+# docker compose up --build   -> http://localhost:8501 (embedded Qdrant inside the app)
+# Qdrant as a server: docker compose -f docker-compose.yml -f docker-compose.qdrant.yml up --build
+services:
+  app:
+    build: .
+    ports: ["8501:8501"]
+    env_file: .env                # GOOGLE_API_KEY, GROQ_API_KEY (see .env.example)
+    volumes:
+      - cato-var:/app/var         # conversations, approvals, tickets, traces, embedded Qdrant: survive restarts
+
+volumes:
+  cato-var:

@@ -60,6 +60,26 @@ Try it:
 4. Log in as `ravi.tanaka@ironclad-mfg.com`: "Just whitelist badexfil-cdn.net account-wide." It refuses, escalates to
    the security team and opens a ticket in the **Tickets** tab. The **Ops report** tab shows the daily report.
 
+### Run with Docker
+
+Needs Docker (Desktop or another engine). The image contains the committed KB index and the retrieval models
+(about 1.9 GB; first build about 1-2 minutes), so the container needs no downloads besides the LLM API calls.
+
+```bash
+cp .env.example .env              # then set GOOGLE_API_KEY and GROQ_API_KEY
+docker compose up --build         # http://localhost:8501
+```
+
+Conversations, approvals, tickets and traces live in the `cato-var` volume and survive `docker compose restart`.
+Commands run in the same image, e.g. `docker compose run --rm app pytest -m "not llm"` or
+`docker compose run --rm app python -m src.ops_report`.
+
+Qdrant as a separate server instead of the embedded store (the production path in ADR-006):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.qdrant.yml up --build
+```
+
 ## Tests, evals, ops report
 
 ```bash
@@ -160,7 +180,7 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 ## What I would do next in production
 
 - Run the graph behind an API service with a proper frontend and reviewer authentication; Postgres and the Postgres
-  checkpointer instead of SQLite; Qdrant as a server (`QDRANT_URL` is already supported).
+  checkpointer instead of SQLite; Qdrant as a server (already runnable with `docker-compose.qdrant.yml`).
 - A paid model with cost-aware routing, streaming replies and a live trace view.
 - A groundedness judge in the evals, CI on every PR, and the eval run on a schedule with alerts on regressions.
 - Real integrations behind the simulated side effects: ticketing, paging, email or Slack for the ops report.
@@ -179,4 +199,5 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 | `conversations/` | Recorded conversations: transcript and full trace per conversation (deliverable F) |
 | `reports/` | Generated daily ops report |
 | `docs/adr/` | Architecture decision records |
+| `Dockerfile`, `docker-compose*.yml` | Container image (index and models baked in) and compose files (embedded or server Qdrant) |
 | `tests/` | Offline pytest suite |
