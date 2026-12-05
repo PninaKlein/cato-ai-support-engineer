@@ -43,6 +43,11 @@ def _apply(state: ApprovalState) -> dict:
         conn.close()
     if d["status"] != "rejected":
         execute(approval_id)
+    row = get(approval_id)  # traced under the conversation that filed it, so a replay shows the decision
+    storage.trace(row["conversation_id"], row["turn"], "approval_decision", "tool",
+                  input={"approval_id": approval_id},
+                  output={"approval_id": approval_id, "status": d["status"], "reviewer": d["reviewer"],
+                          "note": d.get("note"), "edited_payload": row["edited_payload"], "executed_at": row["executed_at"]})
     return {}
 
 

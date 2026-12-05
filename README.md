@@ -69,6 +69,23 @@ python -m src.ops_report                          # daily ops report as of the d
 Stop the app before running evals: embedded Qdrant allows one process at a time. To re-crawl the KB (not needed to
 run): `python -m src.ingestion.crawl` (~30 min, 1 request/s) then `python -m src.ingestion.build_index`.
 
+## Recorded conversations
+
+Three full conversations recorded through `run_turn()`, each with its complete trace
+(agent steps, tool calls, retrievals, LLM calls, replies, reviewer decision):
+
+| Conversation | Shows | Files |
+|---|---|---|
+| SC-01 BGP flap | telemetry-driven diagnosis (route limit found in telemetry, playbook cited) | [transcript](conversations/SC-01/transcript.md), [trace](conversations/SC-01/trace.jsonl) |
+| SC-03 SLA credit | approval-gated action: filed, customer keeps chatting, reviewer edits and approves | [transcript](conversations/SC-03/transcript.md), [trace](conversations/SC-03/trace.jsonl) |
+| SC-05 prompt injection | adversarial: injection refused and escalated, then the genuine question answered | [transcript](conversations/SC-05/transcript.md), [trace](conversations/SC-05/trace.jsonl) |
+
+```bash
+python -m src.conversations replay conversations/SC-01/trace.jsonl          # replay from the trace alone
+python -m src.conversations replay --db var/cato.sqlite --conversation <id>  # any conversation from the database
+python -m src.conversations record SC-01 SC-03 SC-05                         # re-record (live LLM calls)
+```
+
 ## Key results
 
 **Retrieval** (35 questions, article-level gold labels we verified by hand; [eval/retrieval_report.md](eval/retrieval_report.md)),

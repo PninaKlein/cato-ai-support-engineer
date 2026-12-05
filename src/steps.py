@@ -15,6 +15,9 @@ def _detail(step: str, kind: str, out: dict | None, error) -> str:
         if retries:
             text += f" (retried {len(retries)}×: {', '.join(sorted(set(retries)))})"
         return text + (f" (fallback: {reason})" if reason else "")
+    if step == "approval_decision":
+        return (f"{out['approval_id']} {out['status']} by {out['reviewer']}"
+                + ("; executed" if out.get("executed_at") else "; not executed"))
     if kind == "tool":
         return "ok"
     if kind == "retrieval":
@@ -55,10 +58,16 @@ def turn_steps(conversation_id: str, turn: int) -> list[dict]:
         ).fetchall()
     finally:
         conn.close()
+    return group([{"step": s, "kind": k, "output": json.loads(o) if o else None, "error": json.loads(e) if e else None,
+                   "latency_ms": ms} for s, k, o, e, ms in rows])
+
+
+def group(rows: list[dict]) -> list[dict]:
+    """Trace rows of one turn (step, kind, output, error, latency_ms; JSON already parsed) -> nodes with `sub`."""
     nodes, sub = [], []
-    for step, kind, out, err, ms in rows:
-        item = {"step": step, "kind": kind, "ms": ms,
-                "detail": _detail(step, kind, json.loads(out) if out else None, json.loads(err) if err else None)}
+    for r in rows:
+        step, kind = r["step"], r["kind"]
+        item = {"step": step, "kind": kind, "ms": r["latency_ms"], "detail": _detail(step, kind, r["output"], r["error"])}
         if kind in ("agent", "reply"):
             nodes.append(item | {"sub": sub})
             sub = []
