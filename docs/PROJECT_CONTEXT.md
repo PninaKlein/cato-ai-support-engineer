@@ -134,6 +134,9 @@ contracts, justified orchestration, behaviour under partial failure) that:
   healthcheck), docker-compose.yml (app + `cato-var` volume), docker-compose.qdrant.yml (Qdrant server). Verified:
   build 76 s / 1.86 GB, 210 tests in the container, healthy in ~8 s, SC-01 turn, restart keeps state, server Qdrant
   loads 10,687 points. Docker CLI is in ~/.docker/bin (not on the agent shell's PATH by default).
+- [x] docs/ARCHITECTURE.md (logical + deployment views, agent contracts, state, partial-failure table, technical
+  overview) and docs/RUNBOOK.md (start/stop, data, routine tasks, LLM cost per command, troubleshooting, demo
+  checklist); diagrams validated with mermaid-cli. Added the triage-failure test.
 - [ ] Later, if time: simulated customer picks the next follow-up by its `if_agent` condition (small LLM
   classifier on Groq, ~1 call per turn), ending the scenario when none applies; keep fixed order as a flag.
 - [ ] CI (ci/setup is local only: token lacks `workflow` scope),
@@ -163,6 +166,16 @@ contracts, justified orchestration, behaviour under partial failure) that:
 | 11 | Eval harness | Decided: ADR-011 | Scripted customer replay + rule scoring + Groq LLM judge (12 x 3 runs, report with progress table); recall@5/MRR on own gold labels; no-LLM tests in CI planned (workflow on local ci/setup, not pushed) |
 | 12 | Ops report | Decided: ADR-012 | `build_ops_report(as_of=config.NOW)` -> reports/ops-<date>.md + Ops report tab; SLA parsed from sla_policy.md, UTC business hours, at risk at 75% |
 | 13 | Conversation memory | Decided: ADR-013 | Earlier turns as chat messages (resolution 6, triage 4) + rule-based `told` record; per-turn rules only for new items |
+
+## Demo-day checklist (personal, not for the submission)
+1. Own API keys in `.env` (not the borrowed one).
+2. No evals that day: the demo itself uses roughly 30-50 LLM calls on the free tier.
+3. Start from a clean `var/cato.sqlite` so Approvals and Tickets show only the demo's items.
+4. Start the app 5 minutes early and send one warm-up message (first request loads the index and models).
+5. Nothing else using the embedded Qdrant store while the app runs.
+6. Fallback if the network or the LLM fails: the recorded conversations and their replay, `answers.md`, the eval
+   reports and the ops report all work offline.
+7. Docker CLI on this laptop is in `~/.docker/bin` (a terminal opened before installing Docker won't find it).
 
 ## Known limitations
 - No incident-records tool: claimed incidents (e.g. INC-4471 in SC-03) cannot be verified against Cato records, so

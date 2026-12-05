@@ -634,6 +634,14 @@ def test_told_record_survives_a_reload_in_strict_mode(fake_llm, monkeypatch, cap
     assert '"root_cause": "the route limit is full."' in fake_llm.prompts[-1]
 
 
+def test_triage_failure_falls_back_to_a_safe_default(fake_llm):
+    fake_llm.fail = {"triage"}
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    triage = json.loads(next(row for row in _rows("agent") if row["step"] == "triage")["output"])["triage"]
+    assert (triage["product_area"], triage["priority"], triage["needs_scoping"]) == ("other", "P3", True)
+    assert "triage: RuntimeError" in r.errors and r.reply == "reply to turn 1"  # resolution still answers
+
+
 def test_llm_failure_degrades_to_escalation(fake_llm):
     fake_llm.fail = {"resolution"}
     r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
