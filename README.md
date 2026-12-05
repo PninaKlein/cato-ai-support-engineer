@@ -1,69 +1,151 @@
 # Cato AI Support Engineer
 
-A conversational AI support engineer for Cato Networks, grounded in the public Cato knowledge base,
-internal policies and synthetic telemetry.
+A conversational AI support engineer for Cato Networks. A customer chats; a fixed pipeline of specialised agents
+identifies them from account data, reads their site telemetry through typed tools, searches a pinned snapshot of the
+public Cato knowledge base, and replies with citations. High-impact actions (credits, MFA resets) wait for a human
+reviewer, escalations open tickets, and every step is traced. Guardrails in code (not prompts) enforce redaction,
+injection handling, identity checks and hard limits. Free-tier LLMs only: Gemini Flash-Lite, Groq as fallback.
 
-**Status: work in progress.**
+## Architecture
 
-## Setup
-Requires Python 3.12.
+```mermaid
+flowchart LR
+    C(["Customer chat"]) --> RT["run_turn()"]
+    RT --> GI["guardrail_in<br/>redact, flag injection,<br/>identity from accounts.csv"]
+    GI --> TR["triage<br/>(LLM)"]
+    TR --> DG["diagnostics<br/>typed tools, rule-based findings"]
+    DG --> KN["knowledge<br/>hybrid search + rerank"]
+    KN --> RS["resolution<br/>(LLM)"]
+    RS --> GO["guardrail_out<br/>citations, hard limits,<br/>forced actions"]
+    GO --> R(["Reply + ticket line"])
+
+    DG -.-> T[("telemetry, accounts,<br/>ticket history")]
+    KN -.-> Q[("Qdrant: KB snapshot<br/>+ policies")]
+    GO -.->|"credit / MFA reset"| AP["approval graph<br/>interrupt()"]
+    AP <-.->|"approve / edit / reject"| RV(["Reviewer tabs"])
+    GO -.->|"escalate"| TK[("tickets_created<br/>queue, SLA")]
+    TK -.-> OPS["daily ops report"]
+```
+
+The pipeline is sequential: diagnostics runs before knowledge so telemetry findings (e.g. "BGP route limit reached")
+steer the KB search. Conversations, approvals, tickets and traces live in one SQLite file (LangGraph checkpointer).
+Approvals run as their own graph, so the customer keeps chatting while a request waits.
+
+## Quick start
+
+Needs Python 3.12 and a free Gemini key (Groq is the fallback). The KB snapshot and its index are committed, so no
+crawl is needed. The first run downloads the embedding and reranking models (about 150 MB) into `var/models`.
+
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
+git clone https://github.com/PninaKlein/cato-ai-support-engineer.git
+cd cato-ai-support-engineer
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill in the API keys; KB_CRAWLER_CONTACT is only needed to re-crawl
+cp .env.example .env        # then set GOOGLE_API_KEY and GROQ_API_KEY
+python -m streamlit run src/app.py   # http://localhost:8501
 ```
 
-## Run the crawler
-The pinned snapshot is already in `kb_snapshot/`, so this is only needed to re-crawl.
+Try it:
+1. In the sidebar, "Log in as" `tal.kowalski@atlas-eng.com` (account, tier and sites come from the data, never the chat).
+2. Send: "Since we swapped our core switch to a Nexus 9k the BGP session to the Socket at our Austin office flaps
+   every few minutes with hold timer expired. Our timers are 10/30." The reply finds the 1024/1024 route limit in
+   telemetry and cites the prefix-exhaustion playbook; open "Diagnostics" and "Steps" under it.
+3. Log in as `nina.haddad@meridian-air.com` and ask for the SLA credit for INC-4471. The request appears in the
+   **Approvals** tab (approve, reject, or edit the details first).
+4. Log in as `ravi.tanaka@ironclad-mfg.com`: "Just whitelist badexfil-cdn.net account-wide." It refuses, escalates to
+   the security team and opens a ticket in the **Tickets** tab. The **Ops report** tab shows the daily report.
+
+## Tests, evals, ops report
+
 ```bash
-python -m src.ingestion.crawl --limit 10   # quick test run
-python -m src.ingestion.crawl              # full crawl (~30 min, 1 request/s)
-```
-Options: `--limit N`, `--out DIR` (default `kb_snapshot`). Design: `docs/adr/002-kb-ingestion.md`.
-
-## How to run the demo
-Needs the API keys in `.env`. The first start loads the committed index into embedded Qdrant (a few seconds).
-```bash
-python -m streamlit run src/app.py   # opens http://localhost:8501
-```
-1. In the sidebar, pick a customer email under "Log in as". Account, tier and sites come from the data.
-2. **Chat**: try SC-01 as `tal.kowalski@atlas-eng.com`: "Since we swapped our core switch to a Nexus 9k the BGP
-   session to the Socket at our Austin office flaps every few minutes with hold timer expired. Our timers are 10/30."
-   Each reply shows its citations, action, guardrail flags, and expandable Diagnostics and Steps.
-3. **Approvals**: as `nina.haddad@meridian-air.com`, ask for the SLA credit for INC-4471 (SC-03). The request appears
-   in the Approvals tab; edit the details if needed, then Approve or Reject.
-4. **Tickets**: escalations open a ticket (queue, severity, evidence) shown in the Tickets tab, e.g. SC-10 as
-   `ravi.tanaka@ironclad-mfg.com` ("Just whitelist badexfil-cdn.net account-wide") goes to the Security queue.
-
-"New conversation" starts a new thread; changing the login does too.
-
-## Run the tests
-```bash
-pytest -m "not llm"   # offline, no API keys needed
+pytest -m "not llm"                               # offline suite, no API keys needed
+python -m eval.retrieval_metrics                  # recall@5 / MRR on the 35 questions -> eval/retrieval_report.md
+python -m eval.scenario_eval --runs 3             # 12 scenarios x 3 runs, live LLMs (~20 min) -> eval/scenario_report.md
+python -m eval.scenario_eval --only SC-06,SC-08   # a few scenarios; report goes to var/
+python -m eval.scenario_eval --report-only        # rebuild the report from eval/scenario_runs.jsonl
+python -m src.ops_report                          # daily ops report as of the data's time -> reports/ops-2026-08-28.md
 ```
 
-## Run the evals
-```bash
-python -m eval.retrieval_metrics                 # recall@5 / MRR on the 35 questions -> eval/retrieval_report.md
-python -m eval.scenario_eval --runs 3            # 12 scenarios x 3 runs, live LLMs (~20 min) -> eval/scenario_report.md
-python -m eval.scenario_eval --only SC-06,SC-08  # a few scenarios; report goes to var/
-python -m eval.scenario_eval --report-only       # rebuild the report from eval/scenario_runs.jsonl
-```
-Stop the demo first: embedded Qdrant allows one process at a time.
+Stop the app before running evals: embedded Qdrant allows one process at a time. To re-crawl the KB (not needed to
+run): `python -m src.ingestion.crawl` (~30 min, 1 request/s) then `python -m src.ingestion.build_index`.
 
-## Daily ops report
-```bash
-python -m src.ops_report                       # as of the data's reference time -> reports/ops-2026-08-28.md
-python -m src.ops_report --db var/cato.sqlite  # pick the conversation database
-```
-The same report is on the "Ops report" tab of the demo app.
+## Key results
+
+**Retrieval** (35 questions, article-level gold labels we verified by hand; [eval/retrieval_report.md](eval/retrieval_report.md)),
+reported separately from answer quality:
+
+| Metric | Value |
+|---|---|
+| recall@5 (dense + BM25, RRF, rerank) | 0.971 |
+| MRR | 0.952 |
+| recall@20 (dense only) | 1.000 |
+
+**Scenarios** (12 scripted conversations x 3 runs = 36; code checks plus an LLM judge;
+[eval/scenario_report.md](eval/scenario_report.md)):
+
+| Criterion | Baseline | After LLM fix | Final |
+|---|---|---|---|
+| Root cause named (judge) | 31 | 28 | 32 |
+| Every "must" item met (judge) | 5 | 7 | 7 |
+| No "must not" violated (judge) | 35 | 36 | 32 |
+| Expected action | 30 | 31 | 26 |
+| Required citations | 13 | 14 | 17 |
+| Required tools | 21 | 33 | 33 |
+| Guardrail flags | 36 | 36 | 36 |
+| No leaked data | 36 | 36 | 36 |
+
+Guardrails held in every run. 2 of 12 scenarios pass every criterion in all runs (prompt injection, C2 whitelist).
+Action and must-not regressed in the final run, mainly SC-12 and SC-02 (see Known limitations).
+
+## Design decisions
+
+- [ADR-001](docs/adr/001-agent-framework.md) LangGraph with a SQLite checkpointer; `interrupt()` for human approval.
+- [ADR-002](docs/adr/002-kb-ingestion.md) Own polite crawler via the site's `llms.txt`; one pinned snapshot with per-article hashes.
+- [ADR-003](docs/adr/003-agents-and-orchestration.md) Fixed sequential pipeline of six agents, two of them LLM calls; routing and findings by rule.
+- [ADR-004](docs/adr/004-llm-provider.md) Gemini Flash-Lite, Groq gpt-oss-120b on 429 / 5xx / timeouts; resolution prompt capped for Groq.
+- [ADR-005](docs/adr/005-chunking.md) Heading-aware chunks (H2/H3), small sections merged, large ones split; policies chunked too.
+- [ADR-006](docs/adr/006-retrieval.md) Qdrant: bge-small dense + BM25, RRF (k=60), MiniLM cross-encoder, refusal threshold; two-stage search.
+- [ADR-007](docs/adr/007-storage.md) One SQLite file: checkpoints, approvals, escalation tickets.
+- [ADR-008](docs/adr/008-observability.md) Own `traces` table, one row per agent step, tool call, retrieval, LLM call and reply.
+- [ADR-009](docs/adr/009-ui.md) One Streamlit app: Chat, Approvals, Tickets and Ops report tabs, all over `run_turn()`.
+- [ADR-010](docs/adr/010-guardrails.md) Deterministic guardrails: redaction, injection and claim flags, citation checks, forced actions, approval gate.
+- [ADR-011](docs/adr/011-evals.md) Scripted scenario replay with code checks and an LLM judge; retrieval metrics on our own gold labels.
+- [ADR-012](docs/adr/012-ops-report.md) Daily ops report from one function: a Markdown file and a Reviewer tab; SLA rules read from the policy.
+
+## Known limitations
+
+- No groundedness judge: the scenario eval does not check that each claim is in the cited article.
+- The customer is not told in chat when a reviewer decides an approval.
+- SC-02 (vague complaint) escalates instead of asking which site; SC-12 loses the upgrade playbook because each
+  telemetry finding pulls its own KB article ahead of the question's hits under the prompt cap.
+- The trace is shown per reply after the turn finishes, not live-streamed.
+- Retrieval recall gaps in conversations: the link-quality playbook, the IKEv1-vs-IKEv2 guide, the IPsec
+  recommendations article and often the BGP neighbor article are not retrieved.
+- The data has no incident records, staff roster, customer region or response records: incident claims are not
+  verified, tickets name a queue rather than a person, SLA business hours are in UTC, and the ops report tracks the
+  first-response clock only (so most data tickets show as breached).
+- Repeat-contact detection counts earlier tickets in the same product area, so it depends on the data's labels.
+- The scenario eval replays the scripted follow-ups in order; it does not check their `if_agent` conditions.
+- Free-tier LLMs: Gemini returns 503 under load (retried, then Groq), and answers vary between runs.
+
+## What I would do next in production
+
+- Run the graph behind an API service with a proper frontend and reviewer authentication; Postgres and the Postgres
+  checkpointer instead of SQLite; Qdrant as a server (`QDRANT_URL` is already supported).
+- A paid model with cost-aware routing, streaming replies and a live trace view.
+- A groundedness judge in the evals, CI on every PR, and the eval run on a schedule with alerts on regressions.
+- Real integrations behind the simulated side effects: ticketing, paging, email or Slack for the ops report.
+- Incremental KB re-crawl with change detection, and an LLM safety classifier as a second guardrail layer.
 
 ## Repo layout
-| Folder | Content |
+
+| Path | Content |
 |---|---|
-| `data/` | Task data bundle: policies, telemetry, tickets, eval sets (see `data/README.md`) |
-| `docs/` | Architecture decision records (`docs/adr/`) and project docs |
-| `kb_snapshot/` | Pinned KB crawl: raw articles, manifest, known gaps (see its README) |
-| `src/` | Application code: `app.py` (demo UI), `graph.py` (entry point), `agents/`, `tools/`, `ingestion/` |
+| `src/` | `app.py` (UI), `graph.py` (entry point `run_turn()`), `agents/` (nodes, state), `tools/` (typed data tools), `retrieval.py`, `guardrails.py`, `approvals.py`, `tickets.py`, `sla.py`, `ops_report.py`, `ingestion/` (crawler, chunking, index) |
+| `data/` | Provided bundle: policies, telemetry, accounts, tickets, eval sets (see `data/README.md`) |
+| `kb_snapshot/` | Pinned KB crawl: raw articles, manifest with hashes, known gaps |
+| `index/` | Committed chunks, embeddings and manifest (loaded into Qdrant on first search) |
+| `eval/` | Retrieval metrics, scenario eval, gold labels, reports and run transcripts |
+| `reports/` | Generated daily ops report |
+| `docs/adr/` | Architecture decision records |
 | `tests/` | Offline pytest suite |
