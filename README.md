@@ -33,6 +33,8 @@ python -m streamlit run src/app.py   # opens http://localhost:8501
    Each reply shows its citations, action, guardrail flags, and expandable Diagnostics and Steps.
 3. **Approvals**: as `nina.haddad@meridian-air.com`, ask for the SLA credit for INC-4471 (SC-03). The request appears
    in the Approvals tab; edit the details if needed, then Approve or Reject.
+4. **Tickets**: escalations open a ticket (queue, severity, evidence) shown in the Tickets tab, e.g. SC-10 as
+   `ravi.tanaka@ironclad-mfg.com` ("Just whitelist badexfil-cdn.net account-wide") goes to the Security queue.
 
 "New conversation" starts a new thread; changing the login does too.
 
@@ -40,6 +42,15 @@ python -m streamlit run src/app.py   # opens http://localhost:8501
 ```bash
 pytest -m "not llm"   # offline, no API keys needed
 ```
+
+## Run the evals
+```bash
+python -m eval.retrieval_metrics                 # recall@5 / MRR on the 35 questions -> eval/retrieval_report.md
+python -m eval.scenario_eval --runs 3            # 12 scenarios x 3 runs, live LLMs (~20 min) -> eval/scenario_report.md
+python -m eval.scenario_eval --only SC-06,SC-08  # a few scenarios; report goes to var/
+python -m eval.scenario_eval --report-only       # rebuild the report from eval/scenario_runs.jsonl
+```
+Stop the demo first: embedded Qdrant allows one process at a time.
 
 ## Repo layout
 | Folder | Content |

@@ -120,6 +120,11 @@ def _article(slug: str) -> list[Chunk]:
     return sorted((Chunk.model_validate(p.payload) for p in points), key=lambda c: _index(c.chunk_id))
 
 
+def document(slug: str) -> list[Chunk]:
+    """All chunks of one article or policy, in order (e.g. POL-SEC)."""
+    return _article(slug)
+
+
 def _expand(hit: Hit) -> list[Chunk]:
     """The hit's article whole if it fits KB_ARTICLE_TOKENS, else the hit and what follows up to that cap."""
     article = _article(hit.slug)

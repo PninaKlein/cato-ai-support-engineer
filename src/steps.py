@@ -25,10 +25,11 @@ def _detail(step: str, kind: str, out: dict | None, error) -> str:
     if step == "triage":
         t = out["triage"]
         source = f" ({out['site_source'].replace('_', ' ')})" if out.get("site_source") else ""
-        return f"{t['product_area']} · {t['priority']} · site {t['site_id']}{source} · {t['summary']}"
+        area = " (from previous turn)" if out.get("area_source") == "previous_turn" else ""
+        return f"{t['product_area']}{area} · {t['priority']} · site {t['site_id']}{source} · {t['summary']}"
     if step == "diagnostics":
         d = out["diagnostics"]
-        return "findings: " + ("; ".join(d["findings"]) or d.get("note") or "none")
+        return "findings: " + ("; ".join(d["findings"] + d.get("history", [])) or d.get("note") or "none")
     if step == "knowledge":
         k = out["knowledge"]
         return f"{k['status']}; chunks: {', '.join(dict.fromkeys(h['chunk_id'] for h in k['hits'])) or 'none'}"
@@ -38,6 +39,7 @@ def _detail(step: str, kind: str, out: dict | None, error) -> str:
     if step == "guardrail_out":
         r = out["resolution"]
         extra = f"; approval {out['approval_id']}" if out.get("approval_id") else ""
+        extra += f"; ticket {out['ticket_id']}" if out.get("ticket_id") else ""
         return f"action {r['action']}; issues: {'; '.join(out.get('errors') or []) or 'none'}{extra}"
     return ""
 

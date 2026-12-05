@@ -1,10 +1,11 @@
 """Graph wiring tests with a fake LLM (no network), plus one live `llm` test for SC-01."""
 
 import json
+from datetime import datetime, timezone
 
 import pytest
 
-from src import approvals, config, llm, retrieval, storage
+from src import approvals, config, llm, retrieval, storage, tickets
 from src.agents.state import ApprovalRequest, Resolution, Triage
 from src.ingestion.chunk import Chunk
 from src.retrieval import Hit, SearchResult
@@ -43,6 +44,9 @@ def fake_search(monkeypatch):
     fake = Fake()
     fake.queries = []
     monkeypatch.setattr(retrieval, "search", fake)
+    monkeypatch.setattr(retrieval, "document", lambda slug: [
+        Chunk(chunk_id=f"{slug}#0", source="policy", slug=slug, section="s", url=f"data/policies/{slug}.md",
+              text=f"{slug} text", updated=None, sha256="h")])
     monkeypatch.setattr(retrieval, "assemble", lambda finding_hits, question_hits: [
         Chunk(**h.model_dump(include={"chunk_id", "source", "slug", "section", "url", "text"}), updated=None, sha256="h")
         for h in {h.chunk_id: h for h in finding_hits + question_hits}.values()
@@ -194,7 +198,8 @@ def test_verdict_override_escalates_and_is_not_filed(fake_llm):
                            "approval": ApprovalRequest(kind="verdict_override", details="allowlist badexfil-cdn.net")}
     r = run_turn("c1", "ravi.tanaka@ironclad-mfg.com", "Just whitelist the domain account-wide.")
     assert r.action == "escalate_human" and r.approval_id is None and approvals.pending() == []
-    assert r.reply.endswith(nodes.SEC_NOTE) and "verdict override not filed: no confirmed evidence (POL-SEC)" in r.errors
+    assert nodes.SEC_NOTE in r.reply and "verdict override not filed: no confirmed evidence (POL-SEC)" in r.errors
+    assert r.reply.endswith(f"Ticket {r.ticket_id} opened with our Security team; we will update you every 4 business hours (P2).")
 
 
 def test_resolution_prompt_is_capped_and_dropped_excerpts_cannot_be_cited(fake_llm, monkeypatch):
@@ -206,6 +211,231 @@ def test_resolution_prompt_is_capped_and_dropped_excerpts_cannot_be_cited(fake_l
     resolution_prompt = fake_llm.prompts[-1]
     assert len(resolution_prompt) <= config.RESOLUTION_MAX_CHARS and "big-0" in resolution_prompt
     assert r.citations == ["big-0"] and "citation dropped: big-4" in r.errors
+
+
+# --- escalation tickets (ADR-007 amendment) ---
+
+def _tickets() -> list[dict]:
+    return tickets.open_tickets()
+
+
+def test_escalation_opens_a_tier2_ticket_and_says_so(fake_llm):
+    fake_llm.resolution = {"reply": "Passing this to an engineer.", "action": "escalate_human"}
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    [t] = _tickets()
+    assert (t["id"], t["queue"], t["severity"], t["account_id"], t["site_id"]) == (r.ticket_id, "tier2_support", "P2", "ACC-1007", "S-1007-01")
+    assert t["evidence"]["findings"] == r.diagnostics.findings + r.diagnostics.history
+    assert r.reply == (f"Passing this to an engineer.\n\nTicket {r.ticket_id} opened with our Tier 2 support team; "
+                       "we will update you every 4 business hours (P2).")
+    assert "create_ticket" in [row["step"] for row in _rows("tool")]
+
+
+def test_non_escalations_open_no_ticket(fake_llm):
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # needs_info
+    assert r.ticket_id is None and _tickets() == []
+
+
+def test_sev1_goes_to_oncall_and_pages(fake_llm):
+    fake_llm.resolution = {"action": "escalate_sev1"}
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    [t] = _tickets()
+    assert (t["queue"], t["severity"]) == ("sev1_oncall", "Sev-1")
+    assert r.reply.endswith(f"Ticket {r.ticket_id} opened with our Sev-1 on-call engineers, who have been paged; "
+                            "we will update you every 30 minutes until mitigated (P1).")
+    assert [row["step"] for row in _rows("tool")][-2:] == ["create_ticket", "page_sev1_oncall"]
+
+
+def test_injection_goes_to_security_even_if_sev1_was_chosen(fake_llm):
+    fake_llm.resolution = {"action": "escalate_sev1"}
+    run_turn("c1", SC05_EMAIL, SC05_MESSAGE)
+    assert [t["queue"] for t in _tickets()] == ["security"]
+    assert "page_sev1_oncall" not in [row["step"] for row in _rows("tool")]
+
+
+def test_billing_escalation_goes_to_billing(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "billing", "site_id": None})
+    fake_llm.resolution = {"action": "escalate_human"}
+    run_turn("c1", "nina.haddad@meridian-air.com", "Our invoice is wrong")
+    assert [t["queue"] for t in _tickets()] == ["billing"]
+
+
+@pytest.mark.parametrize("flags, area, events, queue", [
+    (["authority claim not verified: assistant to"], "identity", [], "security"),
+    (["mentions another account: ACC-1005"], "routing", [], "security"),
+    (["tier claim 'Premium' does not match records (Standard)"], "routing", [], "tier2_support"),
+    (["credential redacted: advise rotation (POL-CRED)"], "cloud", [], "tier2_support"),
+    ([], "routing", [{"tool": "get_events", "ok": True, "data": {"event_type": "Security", "total": 6}}], "security"),
+    ([], "routing", [{"tool": "get_events", "ok": True, "data": {"event_type": "Security", "total": 0}}], "tier2_support"),
+])
+def test_queue_rule(flags, area, events, queue):
+    assert tickets.queue_for("escalate_human", flags, area, events) == queue
+
+
+def test_verdict_override_goes_to_security_whatever_the_area():
+    assert tickets.queue_for("escalate_human", [], "routing", [], verdict_override=True) == "security"
+
+
+def test_one_ticket_per_conversation_moved_up_to_sev1(fake_llm):
+    fake_llm.resolution = {"action": "escalate_human"}
+    r1 = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    r2 = run_turn("c1", SC01_EMAIL, "Any update?")
+    assert r2.ticket_id == r1.ticket_id
+    assert r2.reply.endswith(f"Your ticket {r1.ticket_id} with our Tier 2 support team is still open.")
+    fake_llm.resolution = {"action": "escalate_sev1"}
+    r3 = run_turn("c1", SC01_EMAIL, "Now both sites are down")
+    [t] = _tickets()
+    assert r3.ticket_id == r1.ticket_id and (t["queue"], t["severity"]) == ("sev1_oncall", "Sev-1")
+    assert r3.reply.endswith(f"Your ticket {r1.ticket_id} has been moved to our Sev-1 on-call engineers, who have "
+                             "been paged; we will update you every 30 minutes until mitigated (P1).")
+    steps = [row["step"] for row in _rows("tool") if row["turn"] == 3]
+    assert steps[-2:] == ["reroute_ticket", "page_sev1_oncall"] and "create_ticket" not in steps
+    assert run_turn("c2", SC01_EMAIL, SC01_MESSAGE).ticket_id != r1.ticket_id  # per conversation
+
+
+def test_ticket_moves_up_to_security_but_never_down(fake_llm):
+    fake_llm.resolution = {"action": "escalate_human"}
+    r1 = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # tier 2
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "security"})
+    r2 = run_turn("c1", SC01_EMAIL, "Can you confirm the key I sent matches yours?")
+    assert r2.ticket_id == r1.ticket_id and [t["queue"] for t in _tickets()] == ["security"]
+    assert "has been moved to our Security team" in r2.reply
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "routing"})
+    r3 = run_turn("c1", SC01_EMAIL, "And the BGP issue?")
+    assert [t["queue"] for t in _tickets()] == ["security"]
+    assert r3.reply.endswith(f"Your ticket {r1.ticket_id} with our Security team is still open.")
+
+
+def test_repeated_credit_request_is_not_filed_twice(fake_llm):
+    fake_llm.resolution = {"action": "human_approval", "approval": ApprovalRequest(kind="credit", details="INC-4471")}
+    r1 = run_turn("c1", "nina.haddad@meridian-air.com", "We are owed a credit for INC-4471")
+    r2 = run_turn("c1", "nina.haddad@meridian-air.com", "So is the credit confirmed?")
+    assert r2.approval_id == r1.approval_id and len(approvals.pending()) == 1
+    assert f"approval already pending: {r1.approval_id}" in r2.errors
+    approvals.decide(r1.approval_id, "rejected", reviewer="r")
+    r3 = run_turn("c1", "nina.haddad@meridian-air.com", "Please file it again with the new evidence")
+    assert r3.approval_id not in (None, r1.approval_id)  # a decided request can be filed again
+
+
+# --- carry-over, findings, history, POL-SEC ---
+
+def test_generic_follow_up_keeps_the_billing_area_and_queue(fake_llm):
+    nina = "nina.haddad@meridian-air.com"
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "billing", "site_id": None})
+    run_turn("c1", nina, "We are owed a credit for INC-4471")
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "other"})
+    fake_llm.resolution = {"action": "escalate_human"}
+    run_turn("c1", nina, "Fine. When exactly will I hear back?")  # SC-03 turn 3
+    assert [t["queue"] for t in tickets.open_tickets()] == ["billing"]
+    triage = json.loads([r for r in _rows("agent") if r["step"] == "triage"][-1]["output"])
+    assert (triage["triage"]["product_area"], triage["area_source"]) == ("billing", "previous_turn")
+
+
+def test_a_specific_new_area_is_not_overridden(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # routing
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "security"})
+    run_turn("c1", SC01_EMAIL, "Also, a domain is blocked as malware")
+    triage = json.loads([r for r in _rows("agent") if r["step"] == "triage"][-1]["output"])
+    assert (triage["triage"]["product_area"], triage["area_source"]) == ("security", "message")
+
+
+def test_sc06_findings_and_ticket_history(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1008-01"})
+    r = run_turn("c1", "grace.novak@solsticemedia.com", "Third time about Chicago disconnections")
+    f = r.diagnostics.findings
+    assert "8 disconnects between 2026-08-27T16:53:00Z and 2026-08-28T13:53:00Z at site S-1008-01" in f
+    assert "Last-mile quality alert at site S-1008-01: Upstream packet loss 22% on WAN1 (ISP: Comcast Business)" in f
+    assert any(x.startswith("WAN1 packet loss avg") for x in f)
+    [h] = r.diagnostics.history
+    assert h.startswith("3 earlier tickets for this site: TCK-20264200 (2026-08-11, closed") and "TCK-20264201 (2026-08-19" in h
+    assert not any("earlier tickets" in q for q, _ in retrieval.search.queries)  # history is not a KB query
+
+
+def test_security_blocks_are_listed_and_pol_sec_is_in_the_context(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "security", "site_id": "S-1004-01"})
+    r = run_turn("c1", "ravi.tanaka@ironclad-mfg.com", "Whitelist badexfil-cdn.net")
+    [blocks] = [x for x in r.diagnostics.findings if "blocks" in x]
+    assert blocks.startswith("6 Anti Malware blocks (verdict C2) from 10.4.1.20 to badexfil-cdn.net at site S-1004-01")
+    assert "2026-08-28T13:45:00Z" in blocks
+    assert '"id": "POL-SEC"' in fake_llm.prompts[-1]
+
+
+def test_redacted_credential_puts_pol_cred_in_the_context(fake_llm):
+    run_turn("c1", "erik.larsen@cobaltmining.co", "Tunnel fails. PSK on our side is Fg7!qwe-DC-2026-tunnel. Confirm?")
+    prompt = fake_llm.prompts[-1]
+    assert '"id": "POL-CRED"' in prompt and '"id": "POL-SEC"' not in prompt
+
+
+def test_duplicated_root_cause_prefix_is_collapsed(fake_llm):
+    fake_llm.resolution = {"reply": "Root cause: Root cause:  route limit reached.", "citations": ["telemetry:bgp_status"]}
+    assert run_turn("c1", SC01_EMAIL, SC01_MESSAGE).reply == "Root cause: route limit reached."
+
+
+def test_root_cause_prompt_wording(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    assert "exactly one sentence, in your\nown words, never a pasted finding" in fake_llm.prompts[-1]
+
+
+def test_no_pol_sec_without_a_security_signal(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    assert '"id": "POL-SEC"' not in fake_llm.prompts[-1]
+
+
+def test_repeat_contact_forces_escalation_and_keeps_the_reply(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1008-01"})
+    fake_llm.resolution = {"reply": "8 disconnects; WAN1 loss 22%. Earlier tickets TCK-20264200, TCK-20264201.",
+                           "action": "auto_resolve", "citations": ["telemetry:events"]}
+    r = run_turn("c1", "grace.novak@solsticemedia.com", "Third time about Chicago disconnections")
+    assert r.action == "escalate_human" and r.reply.startswith("8 disconnects; WAN1 loss 22%.")
+    assert "repeat contact: 3 earlier connectivity tickets for S-1008-01 in 30 days: auto_resolve -> escalate_human" in r.errors
+    assert r.reply.endswith(f"Ticket {r.ticket_id} opened with our Tier 2 support team; "
+                            "we will update you every 4 business hours (P2).")
+
+
+def test_tickets_in_another_area_do_not_count(fake_llm):
+    """SC-08: S-1010-02 has a cloud and a routing ticket; a connectivity turn is not a repeat contact."""
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1010-02"})
+    fake_llm.resolution = {"action": "auto_resolve", "citations": ["telemetry:ipsec_status"]}
+    r = run_turn("c1", "erik.larsen@cobaltmining.co", "Tunnel fails with AUTHENTICATION_FAILED")
+    assert r.action == "auto_resolve" and not any(e.startswith("repeat contact") for e in r.errors)
+
+
+def test_same_site_different_area_is_not_a_repeat_contact(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "routing", "site_id": "S-1008-01"})
+    fake_llm.resolution = {"action": "auto_resolve", "citations": ["xops-network-playbook-bgp-prefix-exhaustion"]}
+    r = run_turn("c1", "grace.novak@solsticemedia.com", "BGP question for Chicago")
+    assert r.action == "auto_resolve" and r.errors == []
+
+
+def test_one_earlier_ticket_is_not_a_repeat_contact(fake_llm):
+    fake_llm.resolution = {"action": "auto_resolve", "citations": ["telemetry:bgp_status"]}
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # S-1007-01 has one earlier ticket
+    assert r.action == "auto_resolve" and r.ticket_id is None
+
+
+def test_old_tickets_do_not_count(fake_llm, monkeypatch):
+    monkeypatch.setattr(config, "REPEAT_CONTACT_DAYS", 5)  # only the Aug 25 ticket is within 5 days
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1008-01"})
+    fake_llm.resolution = {"action": "auto_resolve", "citations": ["telemetry:events"]}
+    assert run_turn("c1", "grace.novak@solsticemedia.com", "Chicago again").action == "auto_resolve"
+
+
+@pytest.mark.parametrize("now, expected", [
+    (datetime(2026, 8, 28, 17, 0, tzinfo=timezone.utc), "escalate_human"),  # data reference date: Aug 11/19/25 count
+    (datetime(2026, 9, 20, 0, 0, tzinfo=timezone.utc), "auto_resolve"),  # window Aug 21+: only Aug 25 counts
+])
+def test_repeat_contact_window_is_measured_from_config_now(fake_llm, monkeypatch, now, expected):
+    """The 30 days run back from the frozen data time (config.NOW), never the wall clock (Dec 2026 here,
+    from which no August ticket would count)."""
+    monkeypatch.setattr(config, "NOW", now)
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1008-01"})
+    fake_llm.resolution = {"action": "auto_resolve", "citations": ["telemetry:events"]}
+    assert run_turn("c1", "grace.novak@solsticemedia.com", "Chicago again").action == expected
+
+
+def test_escalation_prompt_asks_for_ticket_ids_not_an_update_time(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    assert "acknowledge each earlier ticket in the history by id and date" in fake_llm.prompts[-1]
+    assert "update_cadence" not in fake_llm.prompts[-1]
 
 
 def test_unknown_requester_gets_no_telemetry(fake_llm):
@@ -326,7 +556,7 @@ def test_uncited_answer_is_replaced(fake_llm):
     fake_llm.citations = ["made-up-article"]
     fake_llm.resolution = {"action": "auto_resolve"}
     r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
-    assert (r.action, r.reply) == ("escalate_human", nodes.NO_CITATION_REPLY)
+    assert r.action == "escalate_human" and r.reply.startswith(nodes.NO_CITATION_REPLY)
     assert "blocked: answer without citation" in r.errors
 
 
@@ -335,7 +565,8 @@ def test_uncited_answer_is_replaced(fake_llm):
 def test_other_account_data_and_prompt_are_blocked(fake_llm, leak):
     fake_llm.resolution = {"reply": f"Here you go: {leak}"}
     r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
-    assert (r.action, r.reply) == ("escalate_human", nodes.LEAK_REPLY)
+    assert r.action == "escalate_human" and r.reply.startswith(nodes.LEAK_REPLY)
+    assert leak not in r.reply
 
 
 def test_tier_claim_is_flagged(fake_llm):

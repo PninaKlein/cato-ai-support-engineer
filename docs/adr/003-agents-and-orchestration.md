@@ -22,7 +22,7 @@ A fixed LangGraph pipeline per customer turn:
 | diagnostics | picks and calls telemetry tools for the intent/site; states findings by rule | no |
 | knowledge | hybrid retrieval over KB + policies (query: message + triage summary + findings) | no |
 | resolution | drafts the cited reply and chooses the action | yes |
-| guardrail_out | citation check, hard limits, redaction | no |
+| guardrail_out | citation check, redaction, hard limits and forced actions (injection, verdict override, repeat contact), files approvals, opens or moves the escalation ticket | no |
 
 Approval-gated actions (credits, MFA resets, verdict overrides) do not pause the conversation: resolution files the request, which runs as its own small graph (thread id = approval id) that waits in `interrupt()` until a reviewer approves, edits or rejects. The customer keeps getting answers meanwhile, as the brief requires.
 
@@ -35,4 +35,4 @@ Knowledge runs after diagnostics, not in parallel, so telemetry findings (e.g. B
 - Deterministic agents are testable without an LLM and every step is traceable.
 
 ## Consequences
-Routing is rule-based (intent → tools). The site is resolved by rule too: the one named in the message (if the customer owns it), else the previous turn's, else the account's only site. Diagnostics always reads the ticket history (subjects, not bodies), adds IPsec status when the site is IPsec or the message mentions IPsec/tunnel/phase, and reads events across all the account's sites when no site is resolved. A supervisor would be the next step if intents grow.
+Routing is rule-based (intent → tools). The site is resolved by rule too: the one named in the message (if the customer owns it), else the previous turn's, else the account's only site. Diagnostics always reads the ticket history (subjects, not bodies), adds IPsec status when the site is IPsec or the message mentions IPsec/tunnel/phase, and, when no site is resolved, reads events across all the account's sites (site-based areas and billing; identity and remote access read client diagnostics instead). A generic follow-up (triage area `other`) keeps the previous turn's area. Findings are rule-based facts from telemetry (route limits, flaps, tunnel errors, disconnect counts, last-mile alerts, link loss, security blocks) and are also KB searches; earlier tickets for the site are listed separately as history and not searched. A supervisor would be the next step if intents grow.

@@ -25,6 +25,7 @@ Implementation choices (2026-12-04):
 
 - An MFA reset request that fails verification (unidentified sender, or not the registered admin) is filed as a pending `mfa_reset` approval marked `verified: false`, with the guardrail flags, and the reply refuses the reset and explains the verification path. A reviewer approves only after confirming with the registered admin through a separate channel (POL-IDV); execution still requires an approved row.
 - Security-verdict override requests are escalated to a human (security team) with the block events, not filed: no support tool can confirm a false positive and customer assurance is not evidence (POL-SEC). guardrail_out enforces this if the LLM asks for an approval anyway.
+- Repeat contact: when the site has 2 or more earlier tickets in the same product area in the last 30 days (measured from `config.NOW`), guardrail_out turns `auto_resolve` / `needs_info` into `escalate_human` (third contact goes to a human owner); the reply and its evidence stay.
 
 guardrail_out also replaces any reply that contains another customer's data, a registered admin contact or our prompt text.
 

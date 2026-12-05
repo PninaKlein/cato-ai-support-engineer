@@ -8,7 +8,7 @@ import uuid
 
 import streamlit as st
 
-from src import approvals, config
+from src import approvals, config, tickets
 from src.graph import run_turn
 from src.steps import table, turn_steps
 from src.tools import find_account_by_email, list_sites, trace_context
@@ -73,6 +73,8 @@ def show_reply(m: dict) -> None:
     status = f"Action: **{r.action}**"
     if r.approval_id:
         status += f" · approval {r.approval_id} pending"
+    if r.ticket_id:
+        status += f" · ticket {r.ticket_id}"
     status += " · flags: " + ("; ".join(r.flags) if r.flags else "none")
     if r.errors:
         status += " · issues: " + "; ".join(r.errors)
@@ -84,7 +86,7 @@ def show_reply(m: dict) -> None:
         else:
             if d.note:
                 st.write(d.note)
-            for f in d.findings:
+            for f in d.findings + d.history:
                 st.markdown(f"- {f}")
             if d.evidence:
                 st.dataframe([{"tool": e.tool, "ok": e.ok, "error": e.error or ""} for e in d.evidence], hide_index=True)
@@ -143,6 +145,19 @@ def approvals_tab() -> None:
         } for a in done], hide_index=True, width="stretch")
 
 
+def tickets_tab() -> None:
+    rows = tickets.open_tickets()
+    if not rows:
+        st.info("No open tickets.")
+        return
+    st.dataframe([{
+        "id": t["id"], "queue": t["queue"], "severity": t["severity"], "account": t["account_id"] or "unidentified",
+        "site": t["site_id"] or "", "summary": t["summary"],
+        "findings": "; ".join(t["evidence"]["findings"]), "citations": ", ".join(t["evidence"]["citations"]),
+        "created": t["created_at"][:19].replace("T", " "),
+    } for t in rows], hide_index=True, width="stretch")
+
+
 def main() -> None:
     st.set_page_config(page_title="Cato AI Support Engineer", layout="wide")
     if "conversation_id" not in st.session_state:
@@ -163,11 +178,14 @@ def main() -> None:
         st.button("New conversation", on_click=new_conversation, width="stretch")
         st.caption(f"Conversation {st.session_state.conversation_id}")
     st.title("Cato AI Support Engineer")
-    chat, review = st.tabs(["Chat", f"Approvals ({len(approvals.pending())})"])
+    chat, review, queue = st.tabs(
+        ["Chat", f"Approvals ({len(approvals.pending())})", f"Tickets ({len(tickets.open_tickets())})"])
     with chat:
         chat_tab(email)
     with review:
         approvals_tab()
+    with queue:
+        tickets_tab()
 
 
 main()

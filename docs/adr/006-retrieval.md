@@ -21,6 +21,8 @@ The brief requires embeddings plus lexical retrieval with a justified fusion, re
 
 Two-stage retrieval in chat: search A uses the customer message + triage summary (reranked on the summary); search B runs once per telemetry finding (e.g. "BGP route limit reached"), on the finding text alone. Each finding's top article goes first, expanded up to 1,200 tokens; search A's hits fill the rest of a 4,000-token budget as single chunks, only the top one expanded. Why: customers describe symptoms, while the root cause often shows only in telemetry, so one blended query let the long message drown the finding. The small cross-encoder also scores long queries poorly, and a single chunk such as a playbook's "Symptoms" section lacks the fix that follows it.
 
+When a turn has a security signal (injection, authority-claim or other-account flag, security events, or the security area), POL-SEC is always added to the excerpts, ahead of the searched ones; likewise POL-CRED when a pasted credential was redacted.
+
 ## Why
 - RRF combines ranks, so BM25 and cosine scores never need calibrating against each other.
 - All local: retrieval spends no LLM quota and works offline in the demo.

@@ -96,6 +96,19 @@ def decided(limit: int = 20) -> list[dict]:
     return [get(i) for i in _ids("status != 'pending' ORDER BY decided_at DESC", limit)]
 
 
+def pending_for(conversation_id: str, action: str) -> str | None:
+    """A pending request of this kind already filed in this conversation, if any."""
+    conn = storage.connect()
+    try:
+        row = conn.execute(
+            "SELECT id FROM approvals WHERE status = 'pending' AND conversation_id = ? AND action = ? ORDER BY created_at",
+            (conversation_id, action),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row[0] if row else None
+
+
 def file(conversation_id: str, turn: int, action: str, payload: dict) -> str:
     """Store a pending request and start its graph, which stops at interrupt()."""
     approval_id = f"APR-{uuid.uuid4().hex[:8]}"

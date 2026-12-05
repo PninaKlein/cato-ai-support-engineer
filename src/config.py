@@ -14,6 +14,7 @@ NOW = datetime(2026, 8, 28, 17, 0, tzinfo=timezone.utc)  # frozen telemetry time
 DATA_DIR = ROOT / "data"
 ACCOUNTS_CSV = DATA_DIR / "tickets" / "accounts.csv"
 TICKETS_JSONL = DATA_DIR / "tickets" / "tickets.jsonl"
+SLA_POLICY = DATA_DIR / "sla_policy.md"
 TELEMETRY_DIR = DATA_DIR / "telemetry"
 
 DB_PATH = ROOT / "var" / "cato.sqlite"
@@ -32,6 +33,8 @@ CONTEXT_EVENTS = 15  # newest events per get_events call sent to resolution
 CONTEXT_MESSAGE_CHARS = 800  # earlier messages are cut to this length in the resolution prompt
 
 DIAG_EVENTS_WINDOW_H = 168  # how far back diagnostics reads events
+REPEAT_CONTACT_DAYS = 30  # earlier tickets for the same site within this window...
+REPEAT_CONTACT_TICKETS = 2  # ...at or above this count force escalate_human (third contact)
 
 # Retrieval (ADR-005, ADR-006). Models run via fastembed (ONNX), cached in var/models.
 KB_SNAPSHOT_DIR = ROOT / "kb_snapshot"
