@@ -35,4 +35,4 @@ Knowledge runs after diagnostics, not in parallel, so telemetry findings (e.g. B
 - Deterministic agents are testable without an LLM and every step is traceable.
 
 ## Consequences
-Routing is rule-based (intent → tools). The site is resolved by rule too: the one named in the message (if the customer owns it), else the previous turn's, else the account's only site. A supervisor would be the next step if intents grow.
+Routing is rule-based (intent → tools). The site is resolved by rule too: the one named in the message (if the customer owns it), else the previous turn's, else the account's only site. Diagnostics always reads the ticket history (subjects, not bodies), adds IPsec status when the site is IPsec or the message mentions IPsec/tunnel/phase, and reads events across all the account's sites when no site is resolved. A supervisor would be the next step if intents grow.

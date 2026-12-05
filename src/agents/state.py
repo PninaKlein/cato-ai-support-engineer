@@ -55,6 +55,7 @@ class Knowledge(BaseModel):
     status: Literal["ok", "below_threshold", "unavailable"]
     hits: list[Hit] = []
     excerpts: list[Chunk] = []  # hits plus nearby text, sent to resolution
+    trimmed: int = 0  # excerpts dropped to fit the resolution prompt cap
     error: str | None = None
 
 
@@ -81,6 +82,7 @@ class TurnState(BaseModel):
     approval_id: str | None = None
     site_id: str | None = None  # resolved site; kept across turns
     site_source: Literal["message", "previous_turn", "only_site"] | None = None
+    sites: list[dict] = []  # the account's sites (id, name, type), this turn
     identity: Identity | None = None
     triage: Triage | None = None
     diagnostics: Diagnostics | None = None

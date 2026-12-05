@@ -43,15 +43,27 @@ def fallback_reason(e: Exception) -> str:
     return f"server error ({getattr(e, 'code', None) or getattr(e, 'status_code', None) or '5xx'})"
 
 
+def _with_retries(primary, messages, retries: list[str]):
+    """Retry the primary on 5xx (usually brief overload) before the caller falls back."""
+    for attempt in range(config.LLM_RETRIES + 1):
+        try:
+            return primary.invoke(messages)
+        except ModelAPIError as e:
+            if attempt == config.LLM_RETRIES:
+                raise
+            retries.append(fallback_reason(e))
+            time.sleep(config.LLM_RETRY_BACKOFF_S * 2 ** attempt)
+
+
 def call(schema: type[BaseModel], system: str, user: str, *, conversation_id: str, turn: int, step: str):
     """One structured LLM call with one `llm` trace row. Raises if it fails or doesn't parse."""
     start = time.monotonic()
-    out, error, reason = None, None, None
+    out, error, reason, retries = None, None, None, []
     messages = [("system", system), ("human", user)]
     try:
         primary, fallback = (_structured(m, schema) for m in _models())
         try:
-            out = primary.invoke(messages)
+            out = _with_retries(primary, messages, retries)
         except FALLBACK_ERRORS as e:
             reason = fallback_reason(e)
             out = fallback.invoke(messages)
@@ -69,6 +81,7 @@ def call(schema: type[BaseModel], system: str, user: str, *, conversation_id: st
             output={
                 "model": getattr(raw, "response_metadata", {}).get("model_name"),
                 "parsed": out["parsed"].model_dump(mode="json") if out and out["parsed"] else None,
+                "retries": retries,
                 "fallback_reason": reason,
             },
             error=error,
