@@ -80,7 +80,9 @@ Run live evals only when they prove something you need; use `pytest -m "not llm"
 
 ## For developers
 
-- Run `pytest -m "not llm"` after every change; it needs no API key and makes no LLM calls.
+- Run `pytest -m "not llm"` after every change; it needs no API key and makes no LLM calls. GitHub Actions
+  (`.github/workflows/tests.yml`) runs it on every pull request and push to `main`, builds the Docker image, runs
+  the suite inside it, and checks that retrieval recall@5 stays at or above 0.95.
 - A new pydantic model stored in the conversation state must be added to `STATE_TYPES` in `src/graph.py`;
   otherwise it is dropped when a conversation is reloaded (the log shows `Blocked deserialization of …`).
   `test_every_model_in_the_state_is_registered_with_the_checkpointer` fails when one is missing.

@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   offline-tests:
+    # The offline suite: no API keys, no LLM calls (pytest -m "not llm").
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,3 +21,14 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: pytest -m "not llm"
+
+  docker:
+    # The image a reviewer runs: it must build, and the same offline suite must pass inside it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t cato-support .
+      - run: docker run --rm cato-support pytest -m "not llm" -q -p no:cacheprovider
+      # Retrieval metrics on the 35 questions (local models, no LLM calls); fails if recall@5 drops below 0.95.
+      - run: docker run --rm cato-support python -m eval.retrieval_metrics --min-recall 0.95

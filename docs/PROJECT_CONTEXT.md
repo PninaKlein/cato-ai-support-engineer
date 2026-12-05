@@ -143,8 +143,8 @@ contracts, justified orchestration, behaviour under partial failure) that:
   mapping, IPsec encryption-mismatch finding, higher score for finding hits, following policy cross-references.
 - [ ] Later, if time: simulated customer picks the next follow-up by its `if_agent` condition (small LLM
   classifier on Groq, ~1 call per turn), ending the scenario when none applies; keep fixed order as a flag.
-- [ ] CI (ci/setup is local only: token lacks `workflow` scope),
-  recorded conversations, ops report
+- [x] CI (ci/setup, rebased): offline tests on Python 3.12; Docker build + tests in the image + retrieval metrics with
+  `--min-recall 0.95`. Token now has `workflow` scope.
 - [ ] Docs, diagrams, Docker, optional GitHub Action re-crawl; demo rehearsal
 
 **Before submission**
