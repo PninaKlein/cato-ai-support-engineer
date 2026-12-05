@@ -111,6 +111,7 @@ Action and must-not regressed in the final run, mainly SC-12 and SC-02 (see Know
 - [ADR-010](docs/adr/010-guardrails.md) Deterministic guardrails: redaction, injection and claim flags, citation checks, forced actions, approval gate.
 - [ADR-011](docs/adr/011-evals.md) Scripted scenario replay with code checks and an LLM judge; retrieval metrics on our own gold labels.
 - [ADR-012](docs/adr/012-ops-report.md) Daily ops report from one function: a Markdown file and a Reviewer tab; SLA rules read from the policy.
+- [ADR-013](docs/adr/013-conversation-memory.md) Earlier turns sent as chat messages, plus a rule-based record of what the customer was already told, so follow-ups build on the conversation instead of repeating it.
 
 ## Known limitations
 

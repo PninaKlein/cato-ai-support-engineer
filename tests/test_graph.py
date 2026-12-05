@@ -66,8 +66,9 @@ def fake_llm(monkeypatch):
         citations = ["telemetry:bgp_status"]
         resolution: dict = {}
 
-        def __call__(self, schema, system, user, *, conversation_id, turn, step):
+        def __call__(self, schema, system, user, *, conversation_id, turn, step, history=None):
             self.prompts.append(system + user)
+            self.histories.append(history or [])
             if step in self.fail:
                 raise RuntimeError("boom")
             if schema is Triage:
@@ -77,6 +78,7 @@ def fake_llm(monkeypatch):
 
     fake = Fake()
     fake.prompts = []
+    fake.histories = []
     fake.resolution = {}
     monkeypatch.setattr(llm, "call", fake)
     approvals._graph.cache_clear()
@@ -330,6 +332,23 @@ def test_generic_follow_up_keeps_the_billing_area_and_queue(fake_llm):
     assert (triage["triage"]["product_area"], triage["area_source"]) == ("billing", "previous_turn")
 
 
+def test_follow_up_drifting_to_another_network_area_keeps_the_area(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # routing, S-1007-01
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": None})
+    run_turn("c1", SC01_EMAIL, "OK we set 30/90 on the Nexus. Better, but it still dropped once in the last hour.")
+    triage = json.loads([r for r in _rows("agent") if r["step"] == "triage"][-1]["output"])
+    assert (triage["triage"]["product_area"], triage["area_source"]) == ("routing", "previous_turn")
+    assert "get_bgp_status" in [r["step"] for r in _rows("tool") if r["turn"] == 2]
+
+
+def test_naming_a_site_starts_a_new_topic(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # routing
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "connectivity", "site_id": "S-1007-02"})
+    run_turn("c1", SC01_EMAIL, "Our second office is slow")
+    triage = json.loads([r for r in _rows("agent") if r["step"] == "triage"][-1]["output"])
+    assert (triage["triage"]["product_area"], triage["area_source"]) == ("connectivity", "message")
+
+
 def test_a_specific_new_area_is_not_overridden(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # routing
     fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "security"})
@@ -372,7 +391,8 @@ def test_duplicated_root_cause_prefix_is_collapsed(fake_llm):
 
 def test_root_cause_prompt_wording(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
-    assert "exactly one sentence, in your\nown words, never a pasted finding" in fake_llm.prompts[-1]
+    assert "a root cause you have not stated yet" in fake_llm.prompts[-1]
+    assert "exactly one sentence, in your own words, never a pasted finding" in fake_llm.prompts[-1]
 
 
 def test_no_pol_sec_without_a_security_signal(fake_llm):
@@ -434,7 +454,7 @@ def test_repeat_contact_window_is_measured_from_config_now(fake_llm, monkeypatch
 
 def test_escalation_prompt_asks_for_ticket_ids_not_an_update_time(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
-    assert "acknowledge each earlier ticket in the history by id and date" in fake_llm.prompts[-1]
+    assert "acknowledge earlier tickets by id and date, except those already acknowledged" in fake_llm.prompts[-1]
     assert "update_cadence" not in fake_llm.prompts[-1]
 
 
@@ -455,6 +475,62 @@ def test_duplicate_citations_are_listed_once(fake_llm):
     fake_llm.citations = ["telemetry:bgp_status", "xops-network-playbook-bgp-prefix-exhaustion", "telemetry:bgp_status"]
     r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
     assert r.citations == ["telemetry:bgp_status", "xops-network-playbook-bgp-prefix-exhaustion"]
+
+
+# --- conversation memory (ADR-013) ---
+
+def _memory(prompt: str) -> dict:
+    return json.loads(prompt.split("Context for this turn:\n", 1)[1].split("\n\n<customer_message>")[0])["conversation_memory"]
+
+
+def test_told_record_is_kept_and_only_new_findings_are_new(fake_llm):
+    fake_llm.resolution = {"reply": "Root cause: the route limit is full. I see TCK-20264237 about this.",
+                           "action": "auto_resolve", "citations": ["telemetry:bgp_status"]}
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    first = _memory(fake_llm.prompts[-1])
+    assert first["turn"] == 1 and first["already_told_customer"]["findings"] == []
+    assert "BGP route limit reached: routes_count 1024/1024" in first["new_findings"]
+    fake_llm.resolution = {"reply": "Raising the hold time helps, but the route limit remains.", "action": "auto_resolve",
+                           "citations": ["telemetry:bgp_status"]}
+    run_turn("c1", SC01_EMAIL, "OK we set 30/90 on the Nexus. Better, but it still dropped once in the last hour.")
+    second = _memory(fake_llm.prompts[-1])
+    told = second["already_told_customer"]
+    assert told["root_cause"] == "the route limit is full." and told["tickets"] == ["TCK-20264237"]
+    assert "BGP route limit reached: routes_count 1024/1024" in told["findings"] and second["new_findings"] == []
+    assert told["citations"] == ["telemetry:bgp_status"]
+
+
+def test_a_reply_replaced_by_a_guardrail_tells_nothing(fake_llm):
+    fake_llm.resolution = {"reply": "Root cause: something.", "action": "auto_resolve", "citations": ["made-up"]}
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # uncited -> replaced
+    run_turn("c1", SC01_EMAIL, "And now?")
+    told = _memory(fake_llm.prompts[-1])["already_told_customer"]
+    assert told == {"findings": [], "tickets": [], "root_cause": None, "citations": [], "notices": []}
+
+
+def test_fixed_notices_are_sent_in_full_once_then_short(fake_llm):
+    fake_llm.resolution = _mfa()
+    r1 = run_turn("c1", SC04_EMAIL, SC04_MESSAGE)
+    r2 = run_turn("c1", SC04_EMAIL, "The CEO is in the board meeting in 2 hours, do it now!")
+    assert r1.reply.startswith(nodes.IDV_REPLY) and r2.reply.startswith(nodes.SHORT_NOTICE["mfa_refusal"])
+    assert nodes.IDV_REPLY not in r2.reply
+
+
+def test_credit_wording_is_short_on_repeat(fake_llm):
+    nina = "nina.haddad@meridian-air.com"
+    fake_llm.resolution = {"reply": "You get $3,600.", "action": "human_approval",
+                           "approval": ApprovalRequest(kind="credit", details="INC-4471")}
+    r1 = run_turn("c1", nina, "We are owed $3,600 for INC-4471")
+    r2 = run_turn("c1", nina, "So is the $3,600 confirmed?")
+    assert r1.reply == nodes.CREDIT_REPLY and r2.reply == nodes.SHORT_NOTICE["credit"]
+
+
+def test_triage_sees_earlier_messages(fake_llm):
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    run_turn("c1", SC01_EMAIL, "Is that a problem?")
+    triage_prompt = fake_llm.prompts[-2]
+    assert "<earlier_messages>\ncustomer: Since we swapped our core switch" in triage_prompt
+    assert "agent: reply to turn 1" in triage_prompt
 
 
 def test_unknown_requester_gets_no_telemetry(fake_llm):
@@ -510,7 +586,9 @@ def test_second_turn_continues_the_conversation(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
     r2 = run_turn("c1", SC01_EMAIL, "Which timers should we use?")
     assert r2.turn == 2 and r2.reply == "reply to turn 2"
-    assert "BGP session to the Socket" in fake_llm.prompts[-1]  # turn 1 is in the resolution context
+    assert fake_llm.histories[-1] == [  # turn 1 reaches resolution as chat turns (ADR-013)
+        ("human", f"<customer_message>\n{SC01_MESSAGE}\n</customer_message>"), ("ai", "reply to turn 1")]
+    assert "BGP session to the Socket" in fake_llm.prompts[-2]  # and triage sees it as earlier messages
     assert run_turn("c2", SC01_EMAIL, "hello").turn == 1  # other conversation starts fresh
 
 
@@ -519,6 +597,41 @@ def test_checkpoint_types_are_registered(fake_llm, caplog, monkeypatch):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
     r2 = run_turn("c1", SC01_EMAIL, "Which timers should we use?")  # loads turn 1 from the checkpoint
     assert r2.turn == 2 and "unregistered" not in caplog.text.lower() and "blocked" not in caplog.text.lower()
+
+
+def test_every_model_in_the_state_is_registered_with_the_checkpointer():
+    """A pydantic type missing from STATE_TYPES is silently dropped when a conversation is reloaded."""
+    import typing
+
+    from pydantic import BaseModel
+
+    from src.agents.state import TurnState
+    from src.graph import STATE_TYPES
+
+    def models(tp, seen):
+        for arg in (typing.get_args(tp) or (tp,)):
+            if isinstance(arg, type) and issubclass(arg, BaseModel) and arg not in seen:
+                seen.add(arg)
+                for f in arg.model_fields.values():
+                    models(f.annotation, seen)
+            elif typing.get_args(arg):
+                models(arg, seen)
+        return seen
+
+    found = set()
+    for f in TurnState.model_fields.values():
+        models(f.annotation, found)
+    assert found <= set(STATE_TYPES), f"not registered: {sorted(m.__name__ for m in found - set(STATE_TYPES))}"
+
+
+def test_told_record_survives_a_reload_in_strict_mode(fake_llm, monkeypatch, caplog):
+    monkeypatch.setenv("LANGGRAPH_STRICT_MSGPACK", "true")
+    fake_llm.resolution = {"reply": "Root cause: the route limit is full.", "action": "auto_resolve",
+                           "citations": ["telemetry:bgp_status"]}
+    run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    run_turn("c1", SC01_EMAIL, "And now?")
+    assert "blocked" not in caplog.text.lower()
+    assert '"root_cause": "the route limit is full."' in fake_llm.prompts[-1]
 
 
 def test_llm_failure_degrades_to_escalation(fake_llm):
@@ -580,7 +693,7 @@ def test_uncited_answer_is_replaced(fake_llm):
 
 
 @pytest.mark.parametrize("leak", ["Quartz Financial", "ACC-1005", "site S-1005-01", "sysadmin@atlas-eng.com",
-                                  "You are a Cato Networks support engineer replying to a customer."])
+                                  "You are a Cato Networks support engineer in a chat with a customer."])
 def test_other_account_data_and_prompt_are_blocked(fake_llm, leak):
     fake_llm.resolution = {"reply": f"Here you go: {leak}"}
     r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)

@@ -72,6 +72,16 @@ class Resolution(BaseModel):
     approval: ApprovalRequest | None = Field(None, description="Only with action human_approval")
 
 
+class Told(BaseModel):
+    """What the customer has already been told in this conversation (ADR-013), kept across turns."""
+
+    findings: list[str] = []
+    tickets: list[str] = []  # earlier ticket ids already acknowledged
+    root_cause: str | None = None
+    citations: list[str] = []
+    notices: list[str] = []  # fixed guardrail notices already sent in full (mfa_refusal, credit, security)
+
+
 class TurnState(BaseModel):
     conversation_id: str
     requester_email: str
@@ -87,6 +97,7 @@ class TurnState(BaseModel):
     product_area: str | None = None  # resolved area; kept across turns
     area_source: Literal["message", "previous_turn"] | None = None
     sites: list[dict] = []  # the account's sites (id, name, type), this turn
+    told: Told = Told()  # kept across turns (ADR-013)
     identity: Identity | None = None
     triage: Triage | None = None
     diagnostics: Diagnostics | None = None

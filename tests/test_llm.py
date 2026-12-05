@@ -110,6 +110,15 @@ def test_other_errors_do_not_fall_back(fake_providers):
     assert fake_providers["calls"] == ["gemini"]
 
 
+def test_history_goes_between_system_and_the_new_message(fake_providers, monkeypatch):
+    seen = []
+    monkeypatch.setitem(fake_providers, "primary", lambda messages: seen.append(messages) or _ok("gemini"))
+    llm.call(Answer, "sys", "now", conversation_id="c1", turn=2, step="resolution",
+             history=[("human", "first"), ("ai", "answer")])
+    assert seen[0] == [("system", "sys"), ("human", "first"), ("ai", "answer"), ("human", "now")]
+    assert _trace_output()["fallback_reason"] is None
+
+
 def test_call_writes_llm_trace_row(fake_providers):
     assert llm.call(Answer, "sys", "user", conversation_id="c1", turn=2, step="triage").text == "gemini"
     conn = storage.connect()

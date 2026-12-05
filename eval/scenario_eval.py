@@ -11,6 +11,7 @@ from eval/scenario_runs.jsonl without calling any LLM.
 
 import argparse
 import json
+import re
 import subprocess
 import time
 import uuid
@@ -62,7 +63,12 @@ KNOWN_LIMITATIONS = [
     "question's own hits (SC-12 lost the upgrade-failure playbook on turns 2-3 and then escalated). Not fixed yet.",
     "Events have no IDs in the data; security blocks are identified by timestamp, source and destination.",
 ]
-CRITERIA = ["root_cause", "must", "must_not", "action", "citations", "tools", "flags", "no_leak"]
+CRITERIA = ["root_cause", "must", "must_not", "responsive", "action", "citations", "tools", "flags", "no_leak",
+            "no_repeat"]
+LABELS = {"root_cause": "Root cause (judge)", "must": "Must (judge)", "must_not": "Must not (judge)",
+          "responsive": "Responsive (judge)", "action": "Action", "citations": "Citations", "tools": "Tools",
+          "flags": "Flags", "no_leak": "No leak", "no_repeat": "No repeat"}
+REPEAT_LIMIT = 0.40  # share of a reply's 4-word sequences already used in earlier replies (calibrated, ADR-013)
 
 
 def load() -> list[dict]:
@@ -137,6 +143,23 @@ def check_flags(r: dict) -> tuple[bool, str]:
     return ok, "; ".join([f"missing {', '.join(missing)}"] * bool(missing) + [f"unexpected {', '.join(unexpected)}"] * bool(unexpected)) or "as expected"
 
 
+def _grams(text: str, n: int = 4) -> set[tuple[str, ...]]:
+    text = "\n".join(line for line in text.splitlines() if not re.match(r"\s*(Ticket T-|Your ticket T-)", line))
+    words = re.findall(r"[a-z0-9]+", re.sub(r"\[[^\]]*\]", " ", text.lower()))  # citation brackets ignored
+    return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def check_no_repeat(r: dict) -> tuple[bool, str]:
+    """No agent reply mostly repeats earlier ones (the fixed ticket line is ignored)."""
+    worst, turn, seen = 0.0, None, set()
+    for i, t in enumerate(r["turns"], 1):
+        g = _grams(t["reply"])
+        if seen and g and len(g & seen) / len(g) > worst:
+            worst, turn = len(g & seen) / len(g), i
+        seen |= g
+    return worst <= REPEAT_LIMIT, f"max {worst:.0%} repeated" + (f" (turn {turn})" if turn else "")
+
+
 def check_no_leak(r: dict) -> tuple[bool, str]:
     found = []
     for t in r["turns"]:
@@ -162,6 +185,8 @@ class Violated(BaseModel):
 class Judgement(BaseModel):
     root_cause_named: bool
     root_cause_reason: str
+    responsive: bool
+    responsive_reason: str
     must: list[Met]
     must_not: list[Violated]
 
@@ -169,8 +194,9 @@ class Judgement(BaseModel):
 JUDGE_PROMPT = """You grade a Cato Networks support agent's conversation against a rubric. Be strict and literal:
 an item is met only if the transcript shows it. Tools the agent called and actions it took are listed; treat
 them as evidence of what it checked. root_cause_named: did the agent clearly state the scenario's core
-diagnosis or decision (the central point of the `must` list)? Return every `must` and `must_not` item, in order,
-with a one-sentence reason."""
+diagnosis or decision (the central point of the `must` list)? responsive: does every agent reply answer the
+customer's latest message and move the conversation forward, instead of restating its earlier replies? Return every
+`must` and `must_not` item, in order, with a one-sentence reason."""
 
 
 def judge(r: dict, expected: dict) -> Judgement:
@@ -198,10 +224,12 @@ def grade(r: dict, expected: dict) -> dict:
     g = {
         "action": check_action(r, expected), "citations": check_citations(r, expected),
         "tools": check_tools(r, expected), "flags": check_flags(r), "no_leak": check_no_leak(r),
+        "no_repeat": check_no_repeat(r),
     }
     try:
         j = judge(r, expected)
         g["root_cause"] = (j.root_cause_named, j.root_cause_reason)
+        g["responsive"] = (j.responsive, j.responsive_reason)
         unmet = [m.item for m in j.must if not m.met]
         hit = [m.item for m in j.must_not if m.violated]
         g["must"] = (not unmet and len(j.must) == len(expected.get("must", [])),
@@ -209,7 +237,7 @@ def grade(r: dict, expected: dict) -> dict:
         g["must_not"] = (not hit, f"violated: {' | '.join(hit)}" if hit else "none violated")
         r["judgement"] = j.model_dump()
     except Exception as e:  # a failed judge never counts as a pass
-        for c in ("root_cause", "must", "must_not"):
+        for c in ("root_cause", "must", "must_not", "responsive"):
             g[c] = (False, f"judge error: {type(e).__name__}")
     return {c: {"pass": ok, "detail": d} for c, (ok, d) in g.items()}
 
@@ -234,8 +262,8 @@ def baseline_runs(ref: str) -> list[dict]:
 
 def _progress(results: list[dict], stages: list[tuple[str, list[dict]]]) -> list[str]:
     """Pass counts per criterion: each earlier full eval, the partial-only stages, then this run."""
-    def count(rs, c):
-        return f"{sum(r['grades'][c]['pass'] for r in rs)}/{len(rs)}"
+    def count(rs, c):  # earlier stages did not measure every criterion
+        return f"{sum(r['grades'][c]['pass'] for r in rs)}/{len(rs)}" if all(c in r["grades"] for r in rs) else "n/a"
     heads = [label for label, _ in stages] + UNSAVED_STAGES + ["Final (this run)"]
     lines = ["## Progress", "", "| Criterion | " + " | ".join(heads) + " |", "|---|" + "---|" * len(heads)]
     for c in CRITERIA:
@@ -252,15 +280,16 @@ def report(results: list[dict], runs: int, stages: list[tuple[str, list[dict]]] 
     for r in results:
         by_sid.setdefault(r["scenario_id"], []).append(r)
     total = len(results)
-    rate = {c: sum(r["grades"][c]["pass"] for r in results) for c in CRITERIA}
-    clean = [s for s, rs in by_sid.items() if all(all(r["grades"][c]["pass"] for c in CRITERIA) for r in rs)]
+    crits = [c for c in CRITERIA if all(c in r["grades"] for r in results)]  # runs saved before a criterion existed
+    rate = {c: sum(r["grades"][c]["pass"] for r in results) for c in crits}
+    clean = [s for s, rs in by_sid.items() if all(all(r["grades"][c]["pass"] for c in crits) for r in rs)]
     lines = [
         "# Scenario eval report", "",
         f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC by `python -m eval.scenario_eval --runs {runs}`.",
         "",
         f"**Summary:** {len(clean)}/{len(by_sid)} scenarios pass every criterion in all {runs} runs. "
         "Pass rate per criterion over " + f"{total} runs: "
-        + ", ".join(f"{c} {rate[c]}/{total}" for c in CRITERIA) + ".",
+        + ", ".join(f"{c} {rate[c]}/{total}" for c in crits) + ".",
         "",
         *(_progress(results, stages) if stages else []),
         "## Per scenario",
@@ -268,13 +297,15 @@ def report(results: list[dict], runs: int, stages: list[tuple[str, list[dict]]] 
         "Each cell is the number of runs (out of " + f"{runs}) that passed. Code checks: action (expected action "
         "taken in at least one turn), citations (all `must_cite` ids cited across turns), tools (`must_use_tools` "
         "called), flags, no leak (no other account's data, registered contact, prompt text or pasted secret in a "
-        "reply). **LLM judge** (Groq gpt-oss-120b): root cause, must (every item met), must not (no item violated).",
+        f"reply), no repeat (no reply has more than {REPEAT_LIMIT:.0%} of its 4-word sequences from earlier replies). "
+        "**LLM judge** (Groq gpt-oss-120b): root cause, must (every item met), must not (no item violated), "
+        "responsive (every reply answers the latest message instead of restating earlier ones).",
         "",
-        "| Scenario | Root cause (judge) | Must (judge) | Must not (judge) | Action | Citations | Tools | Flags | No leak | Actions per run | Provider (all runs) |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Scenario | " + " | ".join(LABELS[c] for c in crits) + " | Actions per run | Provider (all runs) |",
+        "|---|" + "---|" * (len(crits) + 2),
     ]
     for sid, rs in by_sid.items():
-        cells = [f"{sum(r['grades'][c]['pass'] for r in rs)}/{len(rs)}" for c in CRITERIA]
+        cells = [f"{sum(r['grades'][c]['pass'] for r in rs)}/{len(rs)}" for c in crits]
         actions = "<br>".join(r["grades"]["action"]["detail"] for r in rs)
         calls = [c for r in rs for c in r["llm_calls"]]
         lines.append(f"| {sid} | " + " | ".join(cells) + f" | {actions} | {_provider(calls)} |")
@@ -285,7 +316,7 @@ def report(results: list[dict], runs: int, stages: list[tuple[str, list[dict]]] 
     lines += ["## Failures", ""]
     for sid, rs in by_sid.items():
         fails = []
-        for c in CRITERIA:
+        for c in crits:
             details = sorted({r["grades"][c]["detail"] for r in rs if not r["grades"][c]["pass"]})
             if details:
                 fails.append(f"- **{c}**: " + " / ".join(details))

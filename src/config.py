@@ -30,7 +30,9 @@ LLM_RETRIES = 2  # Gemini 5xx (e.g. 503 overloaded) retries before falling back 
 LLM_RETRY_BACKOFF_S = 2.0  # waits 2 s, then 4 s
 RESOLUTION_MAX_CHARS = 20_000  # resolution prompt cap: Groq's free tier rejects ~25k+ chars (413)
 CONTEXT_EVENTS = 15  # newest events per get_events call sent to resolution
-CONTEXT_MESSAGE_CHARS = 800  # earlier messages are cut to this length in the resolution prompt
+CONTEXT_MESSAGE_CHARS = 1500  # earlier messages are cut to this length in the resolution prompt
+HISTORY_TURNS_RESOLUTION = 6  # earlier messages sent to resolution as chat turns (ADR-013)
+HISTORY_TURNS_TRIAGE = 4  # earlier messages shown to triage, each cut to 300 chars
 
 DIAG_EVENTS_WINDOW_H = 168  # how far back diagnostics reads events
 REPEAT_CONTACT_DAYS = 30  # earlier tickets for the same site within this window...
