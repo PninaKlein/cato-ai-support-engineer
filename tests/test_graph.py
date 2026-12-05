@@ -395,6 +395,19 @@ def test_root_cause_prompt_wording(fake_llm):
     assert "exactly one sentence, in your own words, never a pasted finding" in fake_llm.prompts[-1]
 
 
+def test_pinned_policy_moves_to_the_front_even_when_already_retrieved(fake_llm, monkeypatch):
+    """SC-08: POL-CRED was a search hit behind a long finding article, and the prompt cap trimmed it."""
+    long = [Chunk(chunk_id=f"long-{i}#0", source="kb", slug=f"long-{i}", section="s", url="u", text="x" * 6000,
+                  updated=None, sha256="h") for i in range(4)]
+    hit = Chunk(chunk_id="POL-CRED#0", source="policy", slug="POL-CRED", section="s", url="data/policies/POL-CRED.md",
+                text="POL-CRED search hit", updated=None, sha256="h")
+    monkeypatch.setattr(retrieval, "assemble", lambda f, q: long + [hit])
+    run_turn("c1", "erik.larsen@cobaltmining.co", "Tunnel fails. PSK on our side is Fg7!qwe-DC-2026-tunnel. Confirm?")
+    prompt = fake_llm.prompts[-1]
+    assert '"id": "POL-CRED"' in prompt and prompt.index('"id": "POL-CRED"') < prompt.index('"id": "long-0"')
+    assert prompt.count("POL-CRED text") == 1 and "POL-CRED search hit" not in prompt  # one copy, the pinned one
+
+
 def test_no_pol_sec_without_a_security_signal(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
     assert '"id": "POL-SEC"' not in fake_llm.prompts[-1]
@@ -640,6 +653,34 @@ def test_triage_failure_falls_back_to_a_safe_default(fake_llm):
     triage = json.loads(next(row for row in _rows("agent") if row["step"] == "triage")["output"])["triage"]
     assert (triage["product_area"], triage["priority"], triage["needs_scoping"]) == ("other", "P3", True)
     assert "triage: RuntimeError" in r.errors and r.reply == "reply to turn 1"  # resolution still answers
+
+
+def test_conversation_and_approval_survive_server_restarts(fake_llm):
+    """Brief: conversations and pending approvals survive a restart; an approval granted after a restart resumes
+    the right conversation. A restart = new graph objects and new database connections on the same SQLite file."""
+    from src import graph
+
+    def restart():
+        graph._graph.cache_clear()
+        approvals._graph.cache_clear()
+
+    nina = "nina.haddad@meridian-air.com"
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "billing", "site_id": "S-1011-01"})
+    fake_llm.resolution = {"reply": "Root cause: a credit is due for INC-4471.", "action": "human_approval",
+                           "citations": [], "approval": ApprovalRequest(kind="credit", details="INC-4471, 6h")}
+    r1 = run_turn("c1", nina, "We are owed a credit for INC-4471")
+    restart()
+    approvals.decide(r1.approval_id, "approved", reviewer="r")  # granted after the restart
+    restart()
+    fake_llm.resolution = {"reply": "Your credit request was approved.", "action": "needs_info", "citations": []}
+    r2 = run_turn("c1", nina, "Any news on the credit?")
+    assert r2.turn == 2 and r2.approval_id is None and len(approvals.decided()) == 1
+    assert approvals.get(r1.approval_id)["conversation_id"] == "c1" and approvals.get(r1.approval_id)["executed_at"]
+    assert fake_llm.histories[-1][0] == ("human", "<customer_message>\nWe are owed a credit for INC-4471\n</customer_message>")
+    memory = _memory(fake_llm.prompts[-1])
+    assert memory["already_told_customer"]["root_cause"] == "a credit is due for INC-4471." and memory["turn"] == 2
+    decision = [r for r in _rows("tool") if r["step"] == "approval_decision"]
+    assert decision and decision[0]["conversation_id"] == "c1"  # the decision is traced under its conversation
 
 
 def test_llm_failure_degrades_to_escalation(fake_llm):

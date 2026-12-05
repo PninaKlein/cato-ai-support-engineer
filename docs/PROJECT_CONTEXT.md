@@ -137,6 +137,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
 - [x] docs/ARCHITECTURE.md (logical + deployment views, agent contracts, state, partial-failure table, technical
   overview) and docs/RUNBOOK.md (start/stop, data, routine tasks, LLM cost per command, troubleshooting, demo
   checklist); diagrams validated with mermaid-cli. Added the triage-failure test.
+- [x] Retrieval failure analysis (eval/retrieval-analysis): stage-by-stage ranks for Q05, Q30 and six conversation
+  misses (queries from the final eval's traces, in eval/retrieval_cases.json); found and fixed a pinning bug (POL-CRED
+  trimmed when it was already a search hit); conversation-restart test. Proposed fixes not implemented: finding->playbook
+  mapping, IPsec encryption-mismatch finding, higher score for finding hits, following policy cross-references.
 - [ ] Later, if time: simulated customer picks the next follow-up by its `if_agent` condition (small LLM
   classifier on Groq, ~1 call per turn), ending the scenario when none applies; keep fixed order as a flag.
 - [ ] CI (ci/setup is local only: token lacks `workflow` scope),

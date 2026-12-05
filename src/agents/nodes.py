@@ -294,8 +294,10 @@ def knowledge(state: TurnState) -> dict:
         evidence = [e.model_dump(mode="json") for e in state.diagnostics.evidence]
         pinned = ["POL-SEC"] * tickets.is_security(state.flags, state.triage.product_area, evidence) + \
             ["POL-CRED"] * any(f.startswith("credential redacted") for f in state.flags)
-        for slug in reversed(pinned):  # policies the turn must see, ahead of the searched excerpts
-            excerpts = [c for c in retrieval.document(slug) if c.chunk_id not in {x.chunk_id for x in excerpts}] + excerpts
+        for slug in reversed(pinned):  # policies the turn must see, moved ahead of everything else
+            policy = retrieval.document(slug)  # even if a search already returned them further down,
+            ids = {c.chunk_id for c in policy}  # where the prompt cap could trim them
+            excerpts = policy + [x for x in excerpts if x.chunk_id not in ids]
     except Exception as e:
         return {"knowledge": Knowledge(status="unavailable", error=type(e).__name__)}
     status = "below_threshold" if q.below_threshold and not finding_hits else "ok"

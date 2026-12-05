@@ -125,6 +125,9 @@ reported separately from answer quality:
 | MRR | 0.952 |
 | recall@20 (dense only) | 1.000 |
 
+The report includes a [failure analysis](eval/retrieval_report.md#failure-analysis): each failing query, from the
+question set and from the scenario conversations, followed through dense, BM25, fusion and rerank, with its cause and fix.
+
 **Scenarios** (12 scripted conversations x 3 runs = 36; code checks plus an LLM judge;
 [eval/scenario_report.md](eval/scenario_report.md)):
 
@@ -171,8 +174,10 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 - `answers.md` was generated before the ADR-013 prompt change; its questions are single-turn, so the memory does
   not apply, but the prompt wording differs from the current one.
 - The trace is shown per reply after the turn finishes, not live-streamed.
-- Retrieval recall gaps in conversations: the link-quality playbook, the IKEv1-vs-IKEv2 guide, the IPsec
-  recommendations article and often the BGP neighbor article are not retrieved.
+- Retrieval gaps in conversations (see the [failure analysis](eval/retrieval_report.md#failure-analysis)): playbooks
+  phrased differently from customers (link quality), articles only referenced by a policy (IKEv1 vs IKEv2), a
+  recommendation that needs a finding we do not extract yet (IPsec encryption mismatch), and weak finding hits that
+  crowd out the question's hits (SC-12). The proposed fixes are listed there; none is implemented yet.
 - The data has no incident records, staff roster, customer region or response records: incident claims are not
   verified, tickets name a queue rather than a person, SLA business hours are in UTC, and the ops report tracks the
   first-response clock only (so most data tickets show as breached).
