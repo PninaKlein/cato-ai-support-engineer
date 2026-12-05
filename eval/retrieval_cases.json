@@ -1,0 +1,108 @@
+{
+ "source": "Queries the agent issued in the final scenario eval (eval/scenario_runs.jsonl, run 1), copied from its trace rows; 'observed' is what reached the resolution prompt in that run.",
+ "questions": {
+  "Q05": {
+   "class": "lost at rerank",
+   "cause": "The answer is split across two playbook chunks: the 1,024-route limit is in 'Check BGP Status' (#3), stated inside a procedure ('confirm the number of routes has reached the limit of 1024 routes') rather than as a fact, and the two reduction methods are in #4. #4 is a dense candidate (rank 8) but BM25 misses it; #3 is not a candidate at all (dense rank 74). The question's wording ('accept ... from a neighbor', 'reduce the advertised routes') matches the BGP-neighbor configuration article's 'Accept' section almost word for word, so the cross-encoder ranks four neighbor-configuration chunks above the playbook. None of them contains the limit.",
+   "fix": "Merge a short procedural section with its neighbours when chunking, or expand a hit to its neighbouring sections (already done in conversations, not in this metric); a query rewrite that turns 'how many routes can a Socket accept' into 'route limit' would let BM25 find #3."
+  },
+  "Q30": {
+   "class": "not a retrieval failure (gold label narrower than the KB)",
+   "cause": "The top hit, 'TLS Inspection Troubleshooting > Unsupported Protocols and Legacy Systems', answers the first half almost verbatim ('A mobile app (e.g., banking or security app) ... enforces certificate pinning ... the correct action is to bypass TLS Inspection'), but it is not one of our gold articles. The second half (which operating systems are bypassed automatically) is in the gold chunk 'Default Bypass Rules' at rank 3. Both halves are in the top 5; only MRR is affected.",
+   "fix": "None needed for retrieval. The hand-verified gold labels are left unchanged, so the metric stays conservative."
+  }
+ },
+ "conversations": [
+  {
+   "id": "SC-01",
+   "missing": "configuring-bgp-neighbors-for-a-cato-socket",
+   "turn": 1,
+   "query": "Since we swapped our core switch to a Nexus 9k the BGP session to the Socket at our Austin office flaps every few minutes with hold timer expired. Our timers are 10/30.\nBGP session flaps with hold timer expired at the Austin office after swapping core switch.",
+   "rerank_query": "BGP session flaps with hold timer expired at the Austin office after swapping core switch.",
+   "findings": [
+    "BGP route limit reached: routes_count 1024/1024",
+    "BGP session flapped 11 times in 24h, last error Hold Timer Expired"
+   ],
+   "observed": "sent (including 'Advanced BGP Settings', which holds 'the smallest Hold Time is used for the pair'); not cited",
+   "class": "not a retrieval failure (sent, not used)",
+   "cause": "Retrieval found the article (dense and fused rank 1) and the chunk with the Hold Time rule reached the prompt. The model answered from the route-limit playbook and did not use or cite the neighbor article.",
+   "fix": "Generation, not retrieval: a finding for the timer mismatch (customer 10/30 vs Cato default 60/20) would make the model address it."
+  },
+  {
+   "id": "SC-02",
+   "missing": "xops-network-playbook-link-quality-sla",
+   "turn": 2,
+   "query": "Just the Sydney office. Everyone there. Since Monday. All websites and Teams.\nThe customer reports that all users at the Sydney Bureau are experiencing connectivity issues with all websites and Microsoft Teams since Monday.",
+   "rerank_query": "The customer reports that all users at the Sydney Bureau are experiencing connectivity issues with all websites and Microsoft Teams since Monday.",
+   "findings": [
+    "WAN1 packet loss avg 6.54% (max 9.0%), 0 outage samples, jitter p95 58.7 ms over 24h at site S-1008-03",
+    "Last-mile quality alert at site S-1008-03: Packet loss 6.8% and jitter 44 ms on WAN1 exceeded thresholds"
+   ],
+   "observed": "not sent; two monitoring-page articles from the finding searches took the KB budget",
+   "class": "not a candidate (question); lost at rerank (finding)",
+   "cause": "The customer's words ('slow', 'all websites and Teams') never appear in the playbook, which talks about 'link quality SLA'. The finding 'Last-mile quality alert ... packet loss and jitter' ranks the playbook 1st in BM25, but the cross-encoder prefers a monitoring drill-down page, and a finding search keeps only its top hit. The numeric finding ('WAN1 packet loss avg 6.54%, jitter p95 ...') matches nothing useful in dense or BM25.",
+   "fix": "Map finding types to their playbooks by rule (a last-mile alert or high loss -> the link-quality playbook), as POL-SEC is pinned for security, or word findings in KB vocabulary ('link quality SLA degraded: packet loss, jitter')."
+  },
+  {
+   "id": "SC-06",
+   "missing": "xops-network-playbook-link-quality-sla",
+   "turn": 1,
+   "query": "This is the THIRD time I'm contacting you about random disconnections at our Chicago site. Every time I get told to power-cycle the Socket. If this isn't root-caused this week we are evaluating Zscaler at renewal.\nCustomer is reporting recurring random disconnections at the Chicago Studio site and demands a definitive root cause.",
+   "rerank_query": "Customer is reporting recurring random disconnections at the Chicago Studio site and demands a definitive root cause.",
+   "findings": [
+    "WAN1 packet loss avg 1.93% (max 100.0%), 5 outage samples, jitter p95 5.7 ms over 24h at site S-1008-01",
+    "8 disconnects between 2026-08-27T16:53:00Z and 2026-08-28T13:53:00Z at site S-1008-01",
+    "Last-mile quality alert at site S-1008-01: Upstream packet loss 22% on WAN1 (ISP: Comcast Business)"
+   ],
+   "observed": "not sent; 13 excerpts trimmed by the prompt cap",
+   "class": "not a candidate (question); lost at rerank (finding)",
+   "cause": "Same as SC-02. The churn message ('THIRD time', 'evaluating Zscaler') pulls report-generation articles; the last-mile alert finding has the playbook at BM25 rank 14 and rerank 17, and the disconnect finding retrieves an X1600 cellular article.",
+   "fix": "As SC-02."
+  },
+  {
+   "id": "SC-08",
+   "missing": "cato-ipsec-guide-ikev1-vs-ikev2",
+   "turn": 1,
+   "query": "Our new IPsec tunnel to the DC Fortigate fails with AUTHENTICATION_FAILED. We triple-checked the key. PSK on our side is [REDACTED] Can you confirm what you have?\nThe customer is experiencing IPsec tunnel authentication failure with the Datacenter Fortigate site and needs assistance verifying the pre-shared key.",
+   "rerank_query": "The customer is experiencing IPsec tunnel authentication failure with the Datacenter Fortigate site and needs assistance verifying the pre-shared key.",
+   "findings": [
+    "IPsec primary tunnel down, last error AUTHENTICATION_FAILED",
+    "IPsec secondary tunnel down, last error AUTHENTICATION_FAILED"
+   ],
+   "observed": "not sent; POL-CRED was a search hit but trimmed by the prompt cap (pinning bug, fixed in this change)",
+   "class": "not a candidate (cross-reference); policy lost to the prompt cap",
+   "cause": "The guide is expected only because POL-CRED refers to it by title ('IPsec PSKs may be up to 64 characters (see \"Cato IPsec Guide: IKEv1 vs IKEv2\")'); the customer never asks about key length or IKE versions, so no search finds it. Separately, POL-CRED itself was retrieved at rank 1 but sat behind a long finding article and was trimmed: the pinning only added policies that were not already retrieved, so it did not move this one to the front.",
+   "fix": "Pinning now always moves pinned policies to the front (with a test). Following article titles referenced inside pinned policies would bring in the guide."
+  },
+  {
+   "id": "SC-11",
+   "missing": "recommendations-for-ipsec-connections",
+   "turn": 1,
+   "query": "Since last night's AWS maintenance our IPsec tunnel to the Frankfurt VGW is down and events keep saying NO_PROPOSAL_CHOSEN. Nothing changed on our side.\nThe customer's IPsec tunnel for the AWS eu-central-1 site is down with a NO_PROPOSAL_CHOSEN error following AWS maintenance.",
+   "rerank_query": "The customer's IPsec tunnel for the AWS eu-central-1 site is down with a NO_PROPOSAL_CHOSEN error following AWS maintenance.",
+   "findings": [
+    "IPsec primary tunnel down, last error NO_PROPOSAL_CHOSEN",
+    "IPsec secondary tunnel down, last error NO_PROPOSAL_CHOSEN"
+   ],
+   "observed": "not sent; the phase-2 playbook was sent",
+   "class": "not a candidate",
+   "cause": "The recommendations article is needed for 'use AES-GCM', which follows from the encryption mismatch in the IPsec telemetry (Cato AES-GCM-256 vs the peer's AES-CBC-256). Our IPsec finding only reports 'tunnel down, last error NO_PROPOSAL_CHOSEN', so neither the question nor the findings mention encryption, and the phase-2 playbook (correctly) wins.",
+   "fix": "Add a rule-based finding for the proposal mismatch ('IPsec encryption mismatch: Cato AES-GCM-256, peer AES-CBC-256'); its search would find the GCM recommendation."
+  },
+  {
+   "id": "SC-12",
+   "missing": "xops-network-playbook-socket-offline-after-upgrade",
+   "turn": 2,
+   "query": "They don't have a console cable. Can they just power-cycle it?\nThe customer is asking whether they can power-cycle a device instead of using a console cable.",
+   "rerank_query": "The customer is asking whether they can power-cycle a device instead of using a console cable.",
+   "findings": [
+    "WAN1 packet loss avg 13.32% (max 100.0%), 38 outage samples, jitter p95 5.8 ms over 24h at site S-1009-01",
+    "1 disconnects between 2026-08-28T13:50:00Z and 2026-08-28T13:50:00Z at site S-1009-01"
+   ],
+   "observed": "retrieved at rank 2 but not sent: trimmed by the prompt cap",
+   "class": "retrieved, lost to the prompt cap (crowded out by finding articles)",
+   "cause": "The question search ranks the playbook 2nd. But the two finding searches ('WAN1 packet loss avg 13.32% ...', '1 disconnects ...') return weak matches (rerank 1.31 and -1.80, both above the -3.0 cut-off), each is expanded to up to 1,200 tokens and placed first, and the 20,000-character prompt cap then trims the question's hits.",
+   "fix": "Accept a finding hit only above a higher score (e.g. 2.0) and cap finding articles at two; or always keep the question's top hit ahead of finding articles."
+  }
+ ]
+}

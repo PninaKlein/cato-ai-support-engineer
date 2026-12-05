@@ -198,6 +198,8 @@ conversation, retrieval runs in two stages: one search for the customer's questi
 (e.g. "BGP route limit reached"), whose top article goes first; POL-SEC or POL-CRED is always added when a security
 signal or a pasted credential is present. Measured on the 35 questions, separately from answer quality
 ([eval/retrieval_report.md](../eval/retrieval_report.md)): **recall@5 0.971, MRR 0.952**, dense-only recall@20 1.000.
+Its [failure analysis](../eval/retrieval_report.md#failure-analysis) follows every failing query, from the question set
+and from the scenario conversations, through each stage, and names the cause and a fix.
 
 **Guardrails** ([ADR-010](adr/010-guardrails.md)). All in code: credentials are redacted before the message is stored
 and again in every trace row; injection, tier and authority claims are flagged; identity and tier come only from
