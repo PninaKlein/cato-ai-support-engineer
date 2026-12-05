@@ -64,3 +64,9 @@ def test_tickets_tab_lists_open_tickets():
     assert status == "created" and "Tickets (1)" in [t.label for t in at.tabs]
     [df] = [d.value for d in at.dataframe if "queue" in d.value.columns]
     assert list(df["id"]) == [tid] and list(df["queue"]) == ["security"]
+
+
+def test_ops_report_tab_uses_the_report_function():
+    at = _app()
+    assert "Ops report" in [t.label for t in at.tabs]
+    assert any(m.value.startswith("# Daily operations report: 2026-08-28") for m in at.markdown)

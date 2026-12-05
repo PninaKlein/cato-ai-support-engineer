@@ -75,7 +75,7 @@ def open_or_get(conversation_id: str, turn: int, queue: str, *, account_id: str 
                 n = conn.execute(
                     "INSERT INTO tickets_created (account_id, site_id, conversation_id, queue, severity, summary,"
                     " evidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (account_id, site_id, conversation_id, queue, severity, summary, json.dumps(evidence), storage.now()),
+                    (account_id, site_id, conversation_id, queue, severity, summary, json.dumps(evidence), storage.data_now()),
                 ).lastrowid
     finally:
         conn.close()
