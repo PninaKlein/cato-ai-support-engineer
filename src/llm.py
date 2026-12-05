@@ -55,11 +55,13 @@ def _with_retries(primary, messages, retries: list[str]):
             time.sleep(config.LLM_RETRY_BACKOFF_S * 2 ** attempt)
 
 
-def call(schema: type[BaseModel], system: str, user: str, *, conversation_id: str, turn: int, step: str):
-    """One structured LLM call with one `llm` trace row. Raises if it fails or doesn't parse."""
+def call(schema: type[BaseModel], system: str, user: str, *, conversation_id: str, turn: int, step: str,
+         history: list[tuple[str, str]] | None = None):
+    """One structured LLM call with one `llm` trace row. Raises if it fails or doesn't parse.
+    history: earlier turns as ("human" | "ai", text), placed between the system prompt and `user` (ADR-013)."""
     start = time.monotonic()
     out, error, reason, retries = None, None, None, []
-    messages = [("system", system), ("human", user)]
+    messages = [("system", system), *(history or []), ("human", user)]
     try:
         primary, fallback = (_structured(m, schema) for m in _models())
         try:
@@ -77,7 +79,7 @@ def call(schema: type[BaseModel], system: str, user: str, *, conversation_id: st
         raw = (out or {}).get("raw")
         storage.trace(
             conversation_id, turn, step, "llm",
-            input={"system": system, "user": user},
+            input={"system": system, "history": history or [], "user": user},
             output={
                 "model": getattr(raw, "response_metadata", {}).get("model_name"),
                 "parsed": out["parsed"].model_dump(mode="json") if out and out["parsed"] else None,

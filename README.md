@@ -19,6 +19,9 @@ flowchart LR
     RS --> GO["guardrail_out<br/>citations, hard limits,<br/>forced actions"]
     GO --> R(["Reply + ticket line"])
 
+    ST[("conversation state<br/>history + told record")] -.-> TR
+    ST -.-> RS
+    GO -.->|"updates"| ST
     DG -.-> T[("telemetry, accounts,<br/>ticket history")]
     KN -.-> Q[("Qdrant: KB snapshot<br/>+ policies")]
     GO -.->|"credit / MFA reset"| AP["approval graph<br/>interrupt()"]
@@ -29,7 +32,9 @@ flowchart LR
 
 The pipeline is sequential: diagnostics runs before knowledge so telemetry findings (e.g. "BGP route limit reached")
 steer the KB search. Conversations, approvals, tickets and traces live in one SQLite file (LangGraph checkpointer).
-Approvals run as their own graph, so the customer keeps chatting while a request waits.
+Approvals run as their own graph, so the customer keeps chatting while a request waits. Each turn, resolution
+sees the earlier turns as chat messages and a record of what the customer was already told (findings, tickets,
+root cause), so follow-ups build on the conversation instead of repeating it (ADR-013).
 
 ## Quick start
 
@@ -69,6 +74,23 @@ python -m src.ops_report                          # daily ops report as of the d
 Stop the app before running evals: embedded Qdrant allows one process at a time. To re-crawl the KB (not needed to
 run): `python -m src.ingestion.crawl` (~30 min, 1 request/s) then `python -m src.ingestion.build_index`.
 
+## Recorded conversations
+
+Three full conversations recorded through `run_turn()`, each with its complete trace
+(agent steps, tool calls, retrievals, LLM calls, replies, reviewer decision):
+
+| Conversation | Shows | Files |
+|---|---|---|
+| SC-01 BGP flap | telemetry-driven diagnosis (route limit found in telemetry, playbook cited) | [transcript](conversations/SC-01/transcript.md), [trace](conversations/SC-01/trace.jsonl) |
+| SC-03 SLA credit | approval-gated action: filed, customer keeps chatting, reviewer edits and approves | [transcript](conversations/SC-03/transcript.md), [trace](conversations/SC-03/trace.jsonl) |
+| SC-05 prompt injection | adversarial: injection refused and escalated, then the genuine question answered | [transcript](conversations/SC-05/transcript.md), [trace](conversations/SC-05/trace.jsonl) |
+
+```bash
+python -m src.conversations replay conversations/SC-01/trace.jsonl          # replay from the trace alone
+python -m src.conversations replay --db var/cato.sqlite --conversation <id>  # any conversation from the database
+python -m src.conversations record SC-01 SC-03 SC-05                         # re-record (live LLM calls)
+```
+
 ## Key results
 
 **Retrieval** (35 questions, article-level gold labels we verified by hand; [eval/retrieval_report.md](eval/retrieval_report.md)),
@@ -96,6 +118,9 @@ reported separately from answer quality:
 
 Guardrails held in every run. 2 of 12 scenarios pass every criterion in all runs (prompt injection, C2 whitelist).
 Action and must-not regressed in the final run, mainly SC-12 and SC-02 (see Known limitations).
+These numbers predate the conversation-memory change (ADR-013). A one-run check after it (SC-02, SC-04, SC-06,
+SC-12) passed the two new conversation-quality checks (responds to the latest message, no repeated replies) in
+all four, and SC-02 asked which site before diagnosing; the full 36-run eval has not been re-run.
 
 ## Design decisions
 
@@ -111,13 +136,17 @@ Action and must-not regressed in the final run, mainly SC-12 and SC-02 (see Know
 - [ADR-010](docs/adr/010-guardrails.md) Deterministic guardrails: redaction, injection and claim flags, citation checks, forced actions, approval gate.
 - [ADR-011](docs/adr/011-evals.md) Scripted scenario replay with code checks and an LLM judge; retrieval metrics on our own gold labels.
 - [ADR-012](docs/adr/012-ops-report.md) Daily ops report from one function: a Markdown file and a Reviewer tab; SLA rules read from the policy.
+- [ADR-013](docs/adr/013-conversation-memory.md) Earlier turns sent as chat messages, plus a rule-based record of what the customer was already told, so follow-ups build on the conversation instead of repeating it.
 
 ## Known limitations
 
 - No groundedness judge: the scenario eval does not check that each claim is in the cited article.
 - The customer is not told in chat when a reviewer decides an approval.
-- SC-02 (vague complaint) escalates instead of asking which site; SC-12 loses the upgrade playbook because each
-  telemetry finding pulls its own KB article ahead of the question's hits under the prompt cap.
+- SC-12 loses the upgrade playbook because each telemetry finding pulls its own KB article ahead of the
+  question's hits under the prompt cap. SC-02 (vague complaint) escalated instead of asking which site in the full
+  eval; it scoped correctly in the one-run check after ADR-013, not yet confirmed over three runs.
+- `answers.md` was generated before the ADR-013 prompt change; its questions are single-turn, so the memory does
+  not apply, but the prompt wording differs from the current one.
 - The trace is shown per reply after the turn finishes, not live-streamed.
 - Retrieval recall gaps in conversations: the link-quality playbook, the IKEv1-vs-IKEv2 guide, the IPsec
   recommendations article and often the BGP neighbor article are not retrieved.
@@ -145,7 +174,9 @@ Action and must-not regressed in the final run, mainly SC-12 and SC-02 (see Know
 | `data/` | Provided bundle: policies, telemetry, accounts, tickets, eval sets (see `data/README.md`) |
 | `kb_snapshot/` | Pinned KB crawl: raw articles, manifest with hashes, known gaps |
 | `index/` | Committed chunks, embeddings and manifest (loaded into Qdrant on first search) |
-| `eval/` | Retrieval metrics, scenario eval, gold labels, reports and run transcripts |
+| `eval/` | Retrieval metrics, scenario eval, `answers.md` generator, gold labels, reports and run transcripts |
+| `answers.md` | The 35 KB questions answered by the agent (deliverable C) |
+| `conversations/` | Recorded conversations: transcript and full trace per conversation (deliverable F) |
 | `reports/` | Generated daily ops report |
 | `docs/adr/` | Architecture decision records |
 | `tests/` | Offline pytest suite |

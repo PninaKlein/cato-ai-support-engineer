@@ -16,6 +16,8 @@ The brief asks for (a) the 35 questions as `answers.md`, (b) the 12 scenarios wi
 - Retrieval: recall@5 and MRR on our own gold labels for the 35 questions, plus a failure analysis.
 - CI (GitHub Actions): no-LLM tests and retrieval metrics.
 
+Amendment (2026-12-05, ADR-013): two conversation-quality criteria. `no_repeat` (code): no agent reply may have more than 40% of its 4-word sequences from earlier replies, ignoring the fixed ticket line; the limit was calibrated on saved transcripts (good conversations 0-37%, repetitive ones 66-100%). `responsive` (judge): every reply answers the customer's latest message instead of restating earlier ones. Before this, an item counted as met if it appeared in any turn, so repeating a point never cost anything.
+
 ## Why
 Repeatable results and half the LLM calls; rules are exact where the data allows.
 

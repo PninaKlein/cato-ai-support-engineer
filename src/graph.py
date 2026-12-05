@@ -17,7 +17,7 @@ from src.retrieval import Hit
 
 # Types stored in conversation checkpoints; anything else is not deserialized (LangGraph msgpack allowlist).
 STATE_TYPES = [st.Message, st.Identity, st.Triage, st.Evidence, st.Diagnostics, st.Knowledge,
-               st.ApprovalRequest, st.Resolution, Hit, Chunk]
+               st.ApprovalRequest, st.Resolution, st.Told, Hit, Chunk]
 
 
 def build_graph(checkpointer=None):
