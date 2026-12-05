@@ -36,6 +36,11 @@ DIAG_EVENTS_WINDOW_H = 168  # how far back diagnostics reads events
 REPEAT_CONTACT_DAYS = 30  # earlier tickets for the same site within this window...
 REPEAT_CONTACT_TICKETS = 2  # ...at or above this count force escalate_human (third contact)
 
+# Daily ops report (ADR-012)
+REPORTS_DIR = ROOT / "reports"
+SLA_AT_RISK = 0.75  # share of the first-response target elapsed that counts as "at risk"
+ESCALATION_WINDOW_H = 24  # escalations listed in the report: this many hours before as_of
+
 # Retrieval (ADR-005, ADR-006). Models run via fastembed (ONNX), cached in var/models.
 KB_SNAPSHOT_DIR = ROOT / "kb_snapshot"
 INDEX_DIR = ROOT / "index"

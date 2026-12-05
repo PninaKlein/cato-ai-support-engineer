@@ -10,6 +10,7 @@ import streamlit as st
 
 from src import approvals, config, tickets
 from src.graph import run_turn
+from src.ops_report import build_ops_report, render_markdown
 from src.steps import table, turn_steps
 from src.tools import find_account_by_email, list_sites, trace_context
 
@@ -178,14 +179,16 @@ def main() -> None:
         st.button("New conversation", on_click=new_conversation, width="stretch")
         st.caption(f"Conversation {st.session_state.conversation_id}")
     st.title("Cato AI Support Engineer")
-    chat, review, queue = st.tabs(
-        ["Chat", f"Approvals ({len(approvals.pending())})", f"Tickets ({len(tickets.open_tickets())})"])
+    chat, review, queue, ops = st.tabs(
+        ["Chat", f"Approvals ({len(approvals.pending())})", f"Tickets ({len(tickets.open_tickets())})", "Ops report"])
     with chat:
         chat_tab(email)
     with review:
         approvals_tab()
     with queue:
         tickets_tab()
+    with ops:  # same function and content as reports/ops-<date>.md (ADR-012)
+        st.markdown(render_markdown(build_ops_report(config.NOW)))
 
 
 main()

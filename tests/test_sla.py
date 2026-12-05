@@ -1,5 +1,7 @@
 """Update cadence is read from data/sla_policy.md, not hard-coded."""
 
+from datetime import datetime, timezone
+
 import pytest
 
 from src import config, sla, tickets
@@ -8,8 +10,10 @@ from src import config, sla, tickets
 @pytest.fixture(autouse=True)
 def fresh_cache():
     sla.update_cadence.cache_clear()
+    sla.policy.cache_clear()
     yield
     sla.update_cadence.cache_clear()
+    sla.policy.cache_clear()
 
 
 def test_cadence_comes_from_the_policy_file():
@@ -39,3 +43,23 @@ def test_missing_priority_fails_loudly(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SLA_POLICY", policy)
     with pytest.raises(ValueError, match="no update cadence for P2, P3, P4"):
         sla.update_cadence()
+
+
+def test_first_response_targets_and_business_hours_from_the_file():
+    p = sla.policy()
+    assert p.hours == (8, 18) and p.exceptions == [("performance", "Premium", 480)]
+    assert p.first_response["P1"]["Standard"] == sla.Target(15, business=False)  # 24x7
+    assert p.first_response["P2"]["Standard"] == sla.Target(240, business=True)
+    assert p.first_response["P4"]["Standard"] == sla.Target(1200, business=True)  # 2 business days of 10h
+
+
+def test_premium_performance_exception():
+    assert sla.first_response_target("P4", "Standard", "performance").minutes == 1200  # Premium only
+    assert sla.first_response_target("P4", "Premium", "performance").minutes == 480
+
+
+def test_due_time_skips_the_weekend():
+    friday_5pm = datetime(2026, 8, 21, 17, 0, tzinfo=timezone.utc)
+    assert sla.due_at(friday_5pm, sla.first_response_target("P3", "Standard")) == datetime(2026, 8, 24, 15, 0, tzinfo=timezone.utc)
+    monday = datetime(2026, 8, 24, 9, 0, tzinfo=timezone.utc)
+    assert sla.elapsed_minutes(friday_5pm, monday, business=True) == 120  # Fri 17-18 + Mon 08-09

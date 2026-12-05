@@ -36,7 +36,7 @@ def _apply(state: ApprovalState) -> dict:
             conn.execute(
                 "UPDATE approvals SET status = ?, reviewer = ?, note = ?, decided_at = ?, edited_payload = ?"
                 " WHERE id = ?",
-                (d["status"], d["reviewer"], d.get("note"), storage.now(),
+                (d["status"], d["reviewer"], d.get("note"), storage.data_now(),
                  json.dumps(d["payload"]) if d.get("payload") else None, approval_id),
             )
     finally:
@@ -88,12 +88,12 @@ def _ids(where: str, limit: int = 100) -> list[str]:
 
 
 def pending() -> list[dict]:
-    return [get(i) for i in _ids("status = 'pending' ORDER BY created_at")]
+    return [get(i) for i in _ids("status = 'pending' ORDER BY created_at, rowid")]
 
 
 def decided(limit: int = 20) -> list[dict]:
     """Most recent decisions first."""
-    return [get(i) for i in _ids("status != 'pending' ORDER BY decided_at DESC", limit)]
+    return [get(i) for i in _ids("status != 'pending' ORDER BY decided_at DESC, rowid DESC", limit)]
 
 
 def pending_for(conversation_id: str, action: str) -> str | None:
@@ -101,7 +101,7 @@ def pending_for(conversation_id: str, action: str) -> str | None:
     conn = storage.connect()
     try:
         row = conn.execute(
-            "SELECT id FROM approvals WHERE status = 'pending' AND conversation_id = ? AND action = ? ORDER BY created_at",
+            "SELECT id FROM approvals WHERE status = 'pending' AND conversation_id = ? AND action = ? ORDER BY created_at, rowid",
             (conversation_id, action),
         ).fetchone()
     finally:
@@ -118,7 +118,7 @@ def file(conversation_id: str, turn: int, action: str, payload: dict) -> str:
             conn.execute(
                 "INSERT INTO approvals (id, conversation_id, turn, action, payload, status, created_at)"
                 " VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-                (approval_id, conversation_id, turn, action, json.dumps(payload), storage.now()),
+                (approval_id, conversation_id, turn, action, json.dumps(payload), storage.data_now()),
             )
     finally:
         conn.close()
@@ -146,6 +146,6 @@ def execute(approval_id: str) -> None:
     conn = storage.connect()
     try:
         with conn:
-            conn.execute("UPDATE approvals SET executed_at = ? WHERE id = ?", (storage.now(), approval_id))
+            conn.execute("UPDATE approvals SET executed_at = ? WHERE id = ?", (storage.data_now(), approval_id))
     finally:
         conn.close()

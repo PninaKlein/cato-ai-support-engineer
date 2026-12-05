@@ -56,7 +56,13 @@ CREATE TABLE IF NOT EXISTS tickets_created (
 
 
 def now() -> str:
+    """Wall clock, for traces (latency and order are real)."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def data_now() -> str:
+    """The data's frozen time (config.NOW), for business records: tickets and approvals (ADR-012)."""
+    return config.NOW.isoformat(timespec="milliseconds")
 
 
 def connect(path: Path | None = None) -> sqlite3.Connection:

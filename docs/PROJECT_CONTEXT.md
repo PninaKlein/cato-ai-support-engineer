@@ -122,6 +122,9 @@ contracts, justified orchestration, behaviour under partial failure) that:
   eval/scenario_report.md and Known limitations).
 - [ ] Fix: finding articles crowd out the question's KB hits under the prompt cap (SC-12)
 - [ ] SC-02: ask which site before acting on cross-site events
+- [x] Daily ops report (ADR-012, feat/ops-report): `build_ops_report(as_of)` -> reports/ops-<date>.md + "Ops report"
+  tab; queue, first-response SLA (on track / at risk / breached from sla_policy.md), escalations with reasons
+  from traces, pending approvals with age and unverified label. Agent records stamped with config.NOW.
 - [ ] answers.md (35 questions through run_turn), CI (ci/setup is local only: token lacks `workflow` scope),
   recorded conversations, ops report
 - [ ] Docs, diagrams, Docker, optional GitHub Action re-crawl; demo rehearsal
@@ -147,7 +150,7 @@ contracts, justified orchestration, behaviour under partial failure) that:
 | 9 | UI stack | Decided: ADR-009 | One Streamlit app (Chat + Reviewer pages), both calling the same run_turn() |
 | 10 | Guardrails | Decided: ADR-010 | Deterministic: redaction before the graph and in trace(), injection flags + delimited untrusted text, identity from accounts.csv, citation check, approval-gated actions. Flags only in guardrail_in; injection forces escalate_human; approvals filed by guardrail_out via a typed `Resolution.approval`; execution simulated. Unverified MFA requests filed as `verified: false`; verdict overrides escalate (never filed); repeat contact (2+ same-area tickets for the site in 30 days from config.NOW) forces escalate_human |
 | 11 | Eval harness | Decided: ADR-011 | Scripted customer replay + rule scoring + Groq LLM judge (12 x 3 runs, report with progress table); recall@5/MRR on own gold labels; no-LLM tests in CI planned (workflow on local ci/setup, not pushed) |
-| 12 | Ops report | Decided: ADR-012 | One function writes reports/ops-<date>.md and renders the same on the Reviewer page |
+| 12 | Ops report | Decided: ADR-012 | `build_ops_report(as_of=config.NOW)` -> reports/ops-<date>.md + Ops report tab; SLA parsed from sla_policy.md, UTC business hours, at risk at 75% |
 
 ## Known limitations
 - No incident-records tool: claimed incidents (e.g. INC-4471 in SC-03) cannot be verified against Cato records, so
@@ -163,6 +166,10 @@ contracts, justified orchestration, behaviour under partial failure) that:
   often the BGP neighbor article (SC-01).
 - Prompt cap vs findings: each finding's KB article goes first, so the question's own hits can be trimmed
   (SC-12 lost the upgrade playbook and escalated); not fixed.
+- No customer region in the data: SLA business hours are counted in UTC.
+- No response records in the data: the ops report can only track the first-response clock, so most open data
+  tickets show as breached at the reference time.
+- Agent tickets and approvals are stamped with config.NOW, so their age at the reference time is always 0.
 - Events have no IDs in the data; findings identify security blocks by timestamp, source and destination.
 
 ## KB snapshot (decision 2)

@@ -52,6 +52,13 @@ python -m eval.scenario_eval --report-only       # rebuild the report from eval/
 ```
 Stop the demo first: embedded Qdrant allows one process at a time.
 
+## Daily ops report
+```bash
+python -m src.ops_report                       # as of the data's reference time -> reports/ops-2026-08-28.md
+python -m src.ops_report --db var/cato.sqlite  # pick the conversation database
+```
+The same report is on the "Ops report" tab of the demo app.
+
 ## Repo layout
 | Folder | Content |
 |---|---|
