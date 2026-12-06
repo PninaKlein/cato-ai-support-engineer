@@ -2,11 +2,13 @@
 dense-only recall@20, and a failure analysis that follows each failing query through every stage (dense, BM25,
 fusion, rerank). Writes eval/retrieval_report.md. No LLM calls: retrieval runs on local models.
 
-Run: python -m eval.retrieval_metrics
+Run: python -m eval.retrieval_metrics [--min-recall 0.95]   (CI fails below the given recall@5)
 """
 
+import argparse
 import json
 import statistics
+import sys
 from datetime import datetime, timezone
 
 from qdrant_client import models
@@ -160,10 +162,16 @@ def analysis(rows: list[dict]) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Retrieval metrics and failure analysis.")
+    parser.add_argument("--min-recall", type=float, default=None, help="exit 1 if recall@5 is below this (for CI)")
+    args = parser.parse_args()
     rows = evaluate()
     text = report(rows).rstrip("\n") + "\n\n" + analysis(rows)
     REPORT.write_text(text)
     print(text.split("## Per question")[0])
+    recall = sum(r["rank"] is not None for r in rows) / len(rows)
+    if args.min_recall is not None and recall < args.min_recall:
+        sys.exit(f"recall@5 {recall:.3f} is below the required {args.min_recall}")
 
 
 if __name__ == "__main__":

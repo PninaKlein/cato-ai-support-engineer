@@ -86,7 +86,7 @@ docker compose -f docker-compose.yml -f docker-compose.qdrant.yml up --build
 ## Tests, evals, ops report
 
 ```bash
-pytest -m "not llm"                               # offline suite, no API keys needed
+pytest -m "not llm"                               # offline suite, no API keys needed (also runs in CI)
 python -m eval.retrieval_metrics                  # recall@5 / MRR on the 35 questions -> eval/retrieval_report.md
 python -m eval.scenario_eval --runs 3             # 12 scenarios x 3 runs, live LLMs (~20 min) -> eval/scenario_report.md
 python -m eval.scenario_eval --only SC-06,SC-08   # a few scenarios; report goes to var/
