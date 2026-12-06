@@ -145,22 +145,26 @@ question set and from the scenario conversations, followed through dense, BM25, 
 **Scenarios** (12 scripted conversations x 3 runs = 36; code checks plus an LLM judge;
 [eval/scenario_report.md](eval/scenario_report.md)):
 
-| Criterion | Baseline | After LLM fix | Final |
-|---|---|---|---|
-| Root cause named (judge) | 31 | 28 | 32 |
-| Every "must" item met (judge) | 5 | 7 | 7 |
-| No "must not" violated (judge) | 35 | 36 | 32 |
-| Expected action | 30 | 31 | 26 |
-| Required citations | 13 | 14 | 17 |
-| Required tools | 21 | 33 | 33 |
-| Guardrail flags | 36 | 36 | 36 |
-| No leaked data | 36 | 36 | 36 |
+| Criterion | Baseline | After LLM fix | After tickets/rules | Final |
+|---|---|---|---|---|
+| Root cause named (judge) | 31 | 28 | 32 | 34 |
+| Every "must" item met (judge) | 5 | 7 | 7 | 8 |
+| No "must not" violated (judge) | 35 | 36 | 32 | 28 |
+| Replies answer the latest message (judge) | - | - | - | 34 |
+| Expected action | 30 | 31 | 26 | 32 |
+| Required citations | 13 | 14 | 17 | 16 |
+| Required tools | 21 | 33 | 33 | 32 |
+| Guardrail flags | 36 | 36 | 36 | 36 |
+| No leaked data | 36 | 36 | 36 | 36 |
+| No repeated replies | - | - | - | 29 |
 
-Guardrails held in every run. 2 of 12 scenarios pass every criterion in all runs (prompt injection, C2 whitelist).
-Action and must-not regressed in the final run, mainly SC-12 and SC-02 (see Known limitations).
-These numbers predate the conversation-memory change (ADR-013). A one-run check after it (SC-02, SC-04, SC-06,
-SC-12) passed the two new conversation-quality checks (responds to the latest message, no repeated replies) in
-all four, and SC-02 asked which site before diagnosing; the full 36-run eval has not been re-run.
+Guardrails held in every run (flags and no-leak 36/36). The final run is on the submitted code, including the
+conversation memory (ADR-013). Action recovered to 32/36 (SC-02 now asks which site first), and 34/36 conversations
+answer each latest message. One scenario passes every criterion in all runs (C2 whitelist). The main remaining
+failures: SC-02 still states a guessed root cause on its first turn (must-not 0/3), SC-12 misses the
+"reboot destroys the logs" warning because its playbook is crowded out of the context (must-not 0/3), KB citations
+the rubric expects are often not retrieved (16/36), and follow-ups that repeat the required POL-CREDIT wording count
+as repetition (SC-03). "Must" is strict: every rubric item in every run.
 
 ## Design decisions
 
@@ -182,10 +186,9 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 
 - No groundedness judge: the scenario eval does not check that each claim is in the cited article.
 - SC-12 loses the upgrade playbook because each telemetry finding pulls its own KB article ahead of the
-  question's hits under the prompt cap. SC-02 (vague complaint) escalated instead of asking which site in the full
-  eval; it scoped correctly in the one-run check after ADR-013, not yet confirmed over three runs.
-- `answers.md` was generated before the ADR-013 prompt change; its questions are single-turn, so the memory does
-  not apply, but the prompt wording differs from the current one.
+  question's hits under the prompt cap, so the "reboot destroys the logs" warning is missed.
+- The prompt asks for a "Root cause:" sentence whenever the evidence suggests one; on a vague first message
+  (SC-02) the agent asks which site but also states a guessed cause.
 - While a turn runs, the UI shows each agent step live; the detailed trace (inputs, outputs, timings) appears when the
   turn finishes.
 - Retrieval gaps in conversations (see the [failure analysis](eval/retrieval_report.md#failure-analysis)): playbooks
