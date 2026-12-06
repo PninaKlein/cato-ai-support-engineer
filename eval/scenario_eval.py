@@ -49,9 +49,7 @@ JUDGE_NOTES = {
              "Treat such must_not failures as judge false positives.",
 }
 # Earlier full evals, compared in the report's progress table (their scenario_runs.jsonl is read from git).
-STAGES = [("b8ced51", "Baseline"), ("7125af4", "After LLM fix")]
-# Stages that only had partial reruns, so no 36-run numbers were saved.
-UNSAVED_STAGES = ["After tickets/rules"]
+STAGES = [("b8ced51", "Baseline"), ("7125af4", "After LLM fix"), ("a736052", "After tickets/rules")]
 KNOWN_LIMITATIONS = [
     "Follow-ups are replayed as a fixed script; `if_agent` conditions are not checked (ADR-011).",
     "No incident-records tool: SC-03's \"verify the incident reference\" cannot be met.",
@@ -261,18 +259,17 @@ def baseline_runs(ref: str) -> list[dict]:
 
 
 def _progress(results: list[dict], stages: list[tuple[str, list[dict]]]) -> list[str]:
-    """Pass counts per criterion: each earlier full eval, the partial-only stages, then this run."""
+    """Pass counts per criterion: each earlier full eval, then this run."""
     def count(rs, c):  # earlier stages did not measure every criterion
         return f"{sum(r['grades'][c]['pass'] for r in rs)}/{len(rs)}" if all(c in r["grades"] for r in rs) else "n/a"
-    heads = [label for label, _ in stages] + UNSAVED_STAGES + ["Final (this run)"]
+    heads = [label for label, _ in stages] + ["Final (this run)"]
     lines = ["## Progress", "", "| Criterion | " + " | ".join(heads) + " |", "|---|" + "---|" * len(heads)]
     for c in CRITERIA:
-        cells = [count(rs, c) for _, rs in stages] + ["reported, not saved"] * len(UNSAVED_STAGES) + [count(results, c)]
+        cells = [count(rs, c) for _, rs in stages] + [count(results, c)]
         lines.append(f"| {c} | " + " | ".join(cells) + " |")
     refs = ", ".join(f"{label}: `{ref}`" for ref, label in STAGES)
-    return lines + ["", f"Earlier columns are read from `eval/scenario_runs.jsonl` at {refs}. "
-                    + ", ".join(UNSAVED_STAGES) + ": only partial reruns (a few scenarios at a time), "
-                    "so no 36-run numbers were saved.", ""]
+    return lines + ["", f"Earlier columns are read from `eval/scenario_runs.jsonl` at {refs}; n/a = a criterion "
+                    "added after that run.", ""]
 
 
 def report(results: list[dict], runs: int, stages: list[tuple[str, list[dict]]] | None = None) -> str:

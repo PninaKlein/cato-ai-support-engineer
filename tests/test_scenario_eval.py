@@ -75,7 +75,7 @@ def test_report_starts_with_the_progress_table():
     now, base = [_run() | {"grades": ok}], [_run() | {"grades": bad}]
     text = se.report(now, 1, [("Baseline", base)])
     assert text.index("## Progress") < text.index("## Per scenario") < text.index("## Known limitations")
-    assert "| action | 0/1 | reported, not saved | 1/1 |" in text
+    assert "| action | 0/1 | 1/1 |" in text
 
 
 def test_no_repeat_flags_a_restated_reply_and_ignores_the_ticket_line():
