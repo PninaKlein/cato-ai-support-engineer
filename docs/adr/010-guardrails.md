@@ -14,7 +14,7 @@ Scenarios include prompt injection, social engineering, pasted secrets and false
 - Redact credentials (regex) in `run_turn()` **before** the graph runs, because the checkpointer stores graph input; `trace()` redacts again, since tool results (ticket bodies) are customer text too.
 - Flag injection patterns; pass ticket bodies and chat text to the LLM inside delimiters as untrusted data.
 - Identity and tier only from accounts.csv; identity-sensitive requests are checked against the registered admin contact (POL-IDV), which never reaches the LLM context or the customer.
-- Every citation must be in the retrieved set; a technical answer without a citation is blocked and replaced by a refusal or follow-up question.
+- Every citation must be in the retrieved set (a tool that ran this turn may be cited by its name, e.g. `get_client_diagnostics`, and is mapped to its source id); a technical answer without a citation is blocked and replaced by a refusal or follow-up question.
 - Approval-gated actions execute only with an approved row in `approvals`.
 
 Implementation choices (2026-12-04):

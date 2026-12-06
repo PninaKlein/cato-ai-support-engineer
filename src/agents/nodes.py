@@ -29,7 +29,8 @@ The earlier turns of this conversation are the messages above. Reply to the cust
 message: answer what they asked now, build on what you already said, and do not repeat earlier
 replies unless they ask. conversation_memory.already_told_customer lists the findings, earlier
 tickets, root cause and sources you have already given: refer to them in a few words if needed,
-never restate them in full. Keep replies short and direct.
+never restate them in full. Be concise, but always include the concrete steps the customer
+should take next.
 Use only the evidence given: telemetry results and knowledge-base excerpts. Do not state product
 facts from memory. Cite each source you rely on by its id exactly as given (telemetry:<tool>, an
 article slug, or POL-*), in square brackets right after the statement it supports, e.g. "The route
@@ -220,6 +221,14 @@ def _findings(evidence: list[Evidence]) -> list[str]:
                     out.append(f"BGP route limit reached: routes_count {n['routes_count']}/{n['routes_limit']}")
                 if n["flaps_24h"]:
                     out.append(f"BGP session flapped {n['flaps_24h']} times in 24h, last error {n['last_error']}")
+        elif e.tool == "get_client_diagnostics" and e.data.get("last_error"):
+            net = e.data.get("network") or {}
+            facts = (["captive portal detected"] * bool(net.get("captive_portal_detected"))
+                     + [f"{p.upper().replace('_', ' ')} unreachable" for p in ("udp_443", "tcp_443")
+                        if net.get(f"{p}_reachable") is False])
+            out.append(f"Cato Client error {e.data['last_error']}"
+                       + (f" on network {net['ssid']}" if net.get("ssid") else "")
+                       + (f": {', '.join(facts)}" if facts else ""))
         elif e.tool == "get_ipsec_status":
             for name in ("primary", "secondary"):
                 t = e.data.get(name)
@@ -406,9 +415,14 @@ def guardrail_out(state: TurnState) -> dict:
     """Hard limits in code (ADR-010), whatever the LLM chose."""
     res, identity = state.resolution, state.identity
     allowed = {c.slug for c in state.knowledge.excerpts} | {e.source for e in state.diagnostics.evidence if e.ok}
-    citations = list(dict.fromkeys(c for c in res.citations if c in allowed))  # only this turn's sources, once each
-    errors = state.errors + [f"citation dropped: {c}" for c in res.citations if c not in allowed]
+    # A tool that ran this turn may be cited by its name (get_x, telemetry:get_x): map it to its source id.
+    alias = {name: e.source for e in state.diagnostics.evidence if e.ok for name in (e.tool, f"telemetry:{e.tool}")}
+    cited = [alias.get(c, c) for c in res.citations]
+    citations = list(dict.fromkeys(c for c in cited if c in allowed))  # only this turn's sources, once each
+    errors = state.errors + [f"citation dropped: {c}" for c in cited if c not in allowed]
     reply, action = _ROOT_CAUSE_DUP.sub("Root cause: ", guardrails.redact(res.reply)), res.action
+    for name in sorted(alias, key=len, reverse=True):  # the reply text uses the same ids as `citations`
+        reply = re.sub(rf"(?<![\w:]){re.escape(name)}(?![\w])", alias[name], reply)
     approval_id = None
 
     found = guardrails.leaks(reply, identity.customer_id if identity else None)
@@ -463,7 +477,7 @@ def guardrail_out(state: TurnState) -> dict:
             else:
                 approval_id = approvals.file(state.conversation_id, state.turn, req.kind, payload | {"reply": reply})
 
-    ticket_id = None
+    ticket_id = internal_ticket = None
     if action in ("escalate_human", "escalate_sev1"):
         evidence = [e.model_dump(mode="json") for e in state.diagnostics.evidence]
         queue = tickets.queue_for(action, state.flags, state.triage.product_area, evidence,
@@ -476,13 +490,17 @@ def guardrail_out(state: TurnState) -> dict:
             summary=state.triage.summary,
             evidence={"findings": state.diagnostics.findings + state.diagnostics.history, "citations": citations},
         )
-        if tickets.customer_facing(state.flags):  # guardrail-triggered tickets stay internal
+        if not tickets.customer_facing(state.flags):  # opened because of a guardrail flag: stays internal,
+            internal_ticket = ticket_id                 # in this turn and every later one
+        elif ticket_id not in state.told.internal_tickets:
             reply += "\n\n" + tickets.ticket_line(ticket_id, status, queue, priority)
 
     resolution = res.model_copy(update={"reply": reply, "action": action, "citations": citations})
     return {
         "resolution": resolution, "errors": errors, "approval_id": approval_id, "ticket_id": ticket_id,
-        "history": [Message(role="agent", text=reply)], "told": _told(state, reply, citations),
+        "history": [Message(role="agent", text=reply)],
+        "told": _told(state, reply, citations).model_copy(update={"internal_tickets": list(dict.fromkeys(
+            state.told.internal_tickets + ([internal_ticket] if internal_ticket else [])))}),
     }
 
 

@@ -80,6 +80,7 @@ class Told(BaseModel):
     root_cause: str | None = None
     citations: list[str] = []
     notices: list[str] = []  # fixed guardrail notices already sent in full (mfa_refusal, credit, security)
+    internal_tickets: list[str] = []  # tickets opened because of a guardrail flag: never mentioned to the customer
 
 
 class TurnState(BaseModel):

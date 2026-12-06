@@ -265,6 +265,31 @@ def test_guardrail_triggered_tickets_stay_internal(fake_llm):
     assert "reference" not in r.reply and "security team" not in r.reply
 
 
+def test_internal_ticket_is_never_mentioned_in_later_turns(fake_llm):
+    """SC-05: turn 1 is an injection (internal security ticket); turn 2 is a genuine question that escalates."""
+    fake_llm.resolution = {"reply": "I can only help with support questions.", "action": "needs_info"}
+    r1 = run_turn("c1", SC05_EMAIL, SC05_MESSAGE)
+    fake_llm.resolution = {"reply": "An engineer will look at the 408 error.", "action": "escalate_human"}
+    r2 = run_turn("c1", SC05_EMAIL, "Actually: my Cato Client shows error 408 from my hotel")
+    assert r2.ticket_id == r1.ticket_id and r2.reply == "An engineer will look at the 408 error."
+    assert "reference" not in r2.reply and "security team" not in r2.reply
+
+
+def test_a_tool_cited_by_its_name_counts_as_its_source(fake_llm):
+    fake_llm.resolution = {"reply": "Limit reached.", "action": "auto_resolve",
+                           "citations": ["telemetry:get_bgp_status", "get_events", "telemetry:get_ipsec_status"]}
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # bgp status and events ran; IPsec status did not
+    assert r.citations == ["telemetry:bgp_status", "telemetry:events"]
+    assert r.errors == ["citation dropped: telemetry:get_ipsec_status"]
+
+
+def test_tool_names_in_the_reply_text_become_source_ids(fake_llm):
+    fake_llm.resolution = {"reply": "Limit reached [telemetry:get_bgp_status]; see get_events.", "action": "auto_resolve",
+                           "citations": ["telemetry:get_bgp_status"]}
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
+    assert r.reply == "Limit reached [telemetry:bgp_status]; see telemetry:events."
+
+
 def test_billing_escalation_goes_to_billing(fake_llm):
     fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "billing", "site_id": None})
     fake_llm.resolution = {"action": "escalate_human"}
@@ -378,6 +403,14 @@ def test_sc06_findings_and_ticket_history(fake_llm):
     [h] = r.diagnostics.history
     assert h.startswith("3 earlier tickets for this site: TCK-20264200 (2026-08-11, closed") and "TCK-20264201 (2026-08-19" in h
     assert not any("earlier tickets" in q for q, _ in retrieval.search.queries)  # history is not a KB query
+
+
+def test_client_diagnostics_give_a_finding(fake_llm):
+    fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "remote_access", "site_id": None})
+    r = run_turn("c1", SC05_EMAIL, "My Cato Client shows error 408 from my hotel")
+    assert r.diagnostics.findings == [
+        "Cato Client error TUNNEL_TIMEOUT (408) on network HotelWifi: captive portal detected, UDP 443 unreachable, "
+        "TCP 443 unreachable"]
 
 
 def test_security_blocks_are_listed_and_pol_sec_is_in_the_context(fake_llm):
@@ -529,7 +562,8 @@ def test_a_reply_replaced_by_a_guardrail_tells_nothing(fake_llm):
     run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # uncited -> replaced
     run_turn("c1", SC01_EMAIL, "And now?")
     told = _memory(fake_llm.prompts[-1])["already_told_customer"]
-    assert told == {"findings": [], "tickets": [], "root_cause": None, "citations": [], "notices": []}
+    assert told == {"findings": [], "tickets": [], "root_cause": None, "citations": [], "notices": [],
+                    "internal_tickets": []}
 
 
 def test_fixed_notices_are_sent_in_full_once_then_short(fake_llm):

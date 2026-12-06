@@ -17,10 +17,11 @@ from src.steps import group, table
 OUT_DIR = config.ROOT / "conversations"
 DB = config.ROOT / "var" / "recordings.sqlite"
 REVIEWER = "demo-reviewer"
-# Reviewer edits applied after the conversation, per scenario (the approval waits while the customer keeps chatting).
+# Reviewer decisions, per scenario: (after which turn, the edited details). The details are customer-facing: they
+# are sent to the customer as the approval memo (ADR-010), so the next turn shows the agent reporting the outcome.
 EDITS = {
-    "SC-03": "Reviewer edit: INC-4471 confirmed against incident records. The credit amount is set by billing per the "
-             "contract (POL-CREDIT), not the customer's figure of $3,600.",
+    "SC-03": (2, "Approved: a service credit for INC-4471 (the 6-hour outage on Aug 21), calculated by billing under "
+                 "your contract and applied to your next invoice."),
 }
 
 
@@ -33,17 +34,20 @@ def _scenario(prefix: str) -> dict:
 
 
 def record(prefix: str) -> str:
-    """Play the opening message and the scripted follow-ups (customer text only), then any reviewer decision."""
+    """Play the opening message and the scripted follow-ups (customer text only); a reviewer decision in EDITS is
+    applied after its turn, while the conversation goes on."""
     s = _scenario(prefix)
     conversation_id = f"rec-{prefix}"
+    after, details = EDITS.get(prefix, (None, None))
     for message in [s["opening_message"]] + [f["customer"] for f in s["simulated_customer_followups"]]:
         r = run_turn(conversation_id, s["requester_email"], message)
         print(f"{prefix} turn {r.turn}: {r.action}" + (f", approval {r.approval_id}" if r.approval_id else "")
               + (f", ticket {r.ticket_id}" if r.ticket_id else ""), flush=True)
-    for a in approvals.pending():
-        if a["conversation_id"] == conversation_id and prefix in EDITS:
-            approvals.decide(a["id"], "edited", REVIEWER, payload=a["payload"] | {"details": EDITS[prefix]})
-            print(f"{prefix}: {a['id']} edited and approved by {REVIEWER}")
+        if r.turn == after:
+            for a in approvals.pending():
+                if a["conversation_id"] == conversation_id:
+                    approvals.decide(a["id"], "edited", REVIEWER, payload=a["payload"] | {"details": details})
+                    print(f"{prefix}: {a['id']} edited and approved by {REVIEWER} after turn {after}")
     return conversation_id
 
 

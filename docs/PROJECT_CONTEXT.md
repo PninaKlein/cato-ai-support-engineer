@@ -147,6 +147,9 @@ contracts, justified orchestration, behaviour under partial failure) that:
   rule on every pending turn); reviewer hint that approved details are customer-facing.
   Ticket line reworded for customers ("I've passed this to our support team (reference T-…)…"); tickets opened
   by a guardrail flag stay internal.
+- [x] Re-recorded SC-01 / SC-03 / SC-05 on the final code (SC-03 approved after turn 2, customer-facing memo).
+  Fixed on the way: internal tickets stay hidden in later turns, tool names cited as ids map to their source,
+  Client-diagnostics finding, prompt asks for concrete next steps.
 - [ ] Later, if time: simulated customer picks the next follow-up by its `if_agent` condition (small LLM
   classifier on Groq, ~1 call per turn), ending the scenario when none applies; keep fixed order as a flag.
 - [x] CI (ci/setup, rebased): offline tests on Python 3.12; Docker build + tests in the image + retrieval metrics with

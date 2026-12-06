@@ -48,7 +48,7 @@ def test_export_has_every_kind_of_row_and_the_decision(recorded):
     [approval] = [r for r in records if r["record"] == "approval"]
     assert approval["status"] == "edited" and approval["executed_at"]
     assert approval["payload"]["details"] == "INC-4471, 6h"
-    assert approval["edited_payload"]["details"] == conversations.EDITS["SC-03"]
+    assert approval["edited_payload"]["details"] == conversations.EDITS["SC-03"][1]
     assert any(r.get("step") == "approval_decision" for r in records)
 
 
