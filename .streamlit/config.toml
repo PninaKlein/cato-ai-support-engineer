@@ -1,0 +1,6 @@
+# Start without Streamlit's first-run email prompt (it would otherwise wait in the terminal) and without usage stats.
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

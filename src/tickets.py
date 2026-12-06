@@ -5,24 +5,31 @@ import sqlite3
 
 from src import sla, storage
 
-QUEUE_NAMES = {
-    "security": "Security team",
-    "sev1_oncall": "Sev-1 on-call engineers, who have been paged",
-    "billing": "Billing team",
-    "tier2_support": "Tier 2 support team",
+# How each queue is named to the customer (calm wording; the page and queue codes stay internal).
+CUSTOMER_TEAM = {
+    "security": "our security team",
+    "sev1_oncall": "our on-call engineers",
+    "billing": "our billing team",
+    "tier2_support": "our support team",
 }
 SECURITY_FLAGS = ("injection:", "authority claim", "mentions another account")
 RANK = {"tier2_support": 0, "billing": 0, "security": 1, "sev1_oncall": 2}  # tickets only move up
 
 
+def customer_facing(flags: list[str]) -> bool:
+    """A ticket opened because a guardrail flagged the message (injection, an authority claim, another account)
+    stays internal: telling the sender would alarm a real customer and confirm detection to an attacker."""
+    return not any(f.startswith(SECURITY_FLAGS) for f in flags)
+
+
 def ticket_line(ticket: str, status: str, queue: str, priority: str) -> str:
     """The fixed sentence appended to the reply; the update cadence comes from sla_policy.md."""
-    cadence = f"we will update you {sla.update_cadence()[priority]} ({priority})."
+    team, cadence = CUSTOMER_TEAM[queue], sla.update_cadence()[priority]
     if status == "created":
-        return f"Ticket {ticket} opened with our {QUEUE_NAMES[queue]}; {cadence}"
+        return f"I've passed this to {team} (reference {ticket}); we'll update you {cadence}."
     if status == "rerouted":
-        return f"Your ticket {ticket} has been moved to our {QUEUE_NAMES[queue]}; {cadence}"
-    return f"Your ticket {ticket} with our {QUEUE_NAMES[queue].split(',')[0]} is still open."
+        return f"I've moved your request (reference {ticket}) to {team}; we'll update you {cadence}."
+    return f"Your request (reference {ticket}) is still with {team}."
 
 
 def is_security(flags: list[str], area: str | None, evidence: list[dict]) -> bool:

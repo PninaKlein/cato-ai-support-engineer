@@ -105,6 +105,14 @@ class TurnState(BaseModel):
     resolution: Resolution | None = None
 
 
+class SourceRef(BaseModel):
+    """A source the agent was given this turn, for display (citations stay as ids in `citations`)."""
+
+    url: str  # KB url, or the policy file path
+    title: str
+    sections: list[str]  # most relevant first
+
+
 class TurnResult(BaseModel):
     conversation_id: str
     turn: int
@@ -118,4 +126,5 @@ class TurnResult(BaseModel):
     approval_id: str | None
     ticket_id: str | None = None
     sources: dict[str, str] = {}  # cited id -> KB url or policy file, for this turn's excerpts
+    refs: dict[str, SourceRef] = {}  # the same sources with title and sections, for the UI
     diagnostics: Diagnostics | None = None

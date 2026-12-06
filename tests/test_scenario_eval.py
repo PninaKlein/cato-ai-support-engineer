@@ -82,7 +82,8 @@ def test_no_repeat_flags_a_restated_reply_and_ignores_the_ticket_line():
     first = "Your BGP route limit is full at 1024 of 1024 routes, so the session resets when new prefixes arrive."
     r = _run()
     r["turns"] = [r["turns"][0] | {"reply": first},
-                  r["turns"][0] | {"reply": first + "\n\nTicket T-0001 opened with our Tier 2 support team."}]
+                  r["turns"][0] | {"reply": first + "\n\nI've passed this to our support team (reference T-0001); "
+                                            "we'll update you every 4 business hours."}]
     ok, detail = se.check_no_repeat(r)
     assert not ok and detail == "max 100% repeated (turn 2)"
     r["turns"][1]["reply"] = "Raising the hold time to 90 helps; summarise routes to get under the limit."

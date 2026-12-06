@@ -8,7 +8,7 @@ import uuid
 
 import streamlit as st
 
-from src import approvals, config, tickets
+from src import approvals, citations, config, tickets
 from src.graph import run_turn
 from src.ops_report import build_ops_report, render_markdown
 from src.steps import table, turn_steps
@@ -45,6 +45,22 @@ def account(email: str) -> dict | None:
 def new_conversation() -> None:
     st.session_state.conversation_id = f"ui-{uuid.uuid4().hex[:8]}"
     st.session_state.messages = []
+    st.session_state.notified = set()
+
+
+def decision_notices(conversation_id: str) -> None:
+    """Add a chat notice, once, for each request in this conversation that a reviewer has decided."""
+    st.session_state.setdefault("notified", set())  # sessions opened before this feature
+    for a in approvals.for_conversation(conversation_id):
+        if a["status"] != "pending" and a["id"] not in st.session_state.notified:
+            st.session_state.notified.add(a["id"])
+            v = approvals.customer_view(a)
+            text = f"Update on your {v['kind'].replace('_', ' ')} request {a['id']}: **{v['status']}**."
+            if v.get("details"):
+                text += f" {v['details']}"
+            if v.get("reviewer_note"):
+                text += f" Reviewer's note: {v['reviewer_note']}"
+            st.session_state.messages.append({"role": "assistant", "notice": text})
 
 
 def decide(approval: dict, approve: bool) -> None:
@@ -57,20 +73,36 @@ def decide(approval: dict, approve: bool) -> None:
         approvals.decide(approval["id"], "approved", REVIEWER)
 
 
+# What the agent is doing next, shown while a turn runs (run_turn reports each finished step).
+NEXT_STEP = {
+    "guardrail_in": "Understanding your request…", "triage": "Checking telemetry…",
+    "diagnostics": "Searching the knowledge base…", "knowledge": "Drafting the reply…",
+    "resolution": "Checking the reply…", "guardrail_out": "Done",
+}
+
+
+def show_sources(items: list[dict]) -> None:
+    """Numbered sources under a reply: KB links open the cited section; policies open in a pop-over."""
+    for e in items:
+        if e["kind"] == "kb":
+            more = [s for s in e["sections"][1:] if s not in e["label"]]
+            st.markdown(f"**[{e['n']}]** [{citations.escape(e['label'])}]({e['url']})")
+            if more:
+                st.caption(f"also used: {', '.join(more)}")
+        elif e["kind"] == "policy" and e.get("path"):
+            with st.popover(f"[{e['n']}] {e['label']}"):
+                st.markdown(citations.escape((config.ROOT / e["path"]).read_text()))
+        else:
+            st.markdown(f"**[{e['n']}]** {e['label']}")
+
+
 def show_reply(m: dict) -> None:
     r = m["result"]
-    st.markdown(r.reply)
-    if r.citations:
-        cols = st.columns(len(r.citations))
-        for col, c in zip(cols, r.citations):
-            url = r.sources.get(c, "")
-            if url.startswith("http"):
-                col.link_button(c, url, width="stretch")
-            elif url:
-                with col.popover(c, width="stretch"):
-                    st.markdown((config.ROOT / url).read_text())
-            else:
-                col.button(c, disabled=True, key=f"{r.conversation_id}-{r.turn}-{c}", width="stretch")
+    items = citations.entries(r.citations, r.refs)
+    st.markdown(citations.render(r.reply, items))
+    if items:
+        st.markdown("**Sources**")
+        show_sources(items)
     status = f"Action: **{r.action}**"
     if r.approval_id:
         status += f" · approval {r.approval_id} pending"
@@ -96,22 +128,31 @@ def show_reply(m: dict) -> None:
 
 
 def chat_tab(email: str) -> None:
+    decision_notices(st.session_state.conversation_id)
     for m in st.session_state.messages:
         with st.chat_message(m["role"]):
             if m["role"] == "user":
-                st.markdown(m["text"])
+                st.markdown(citations.escape(m["text"]))
+            elif "notice" in m:
+                st.info(citations.escape(m["notice"]))
             else:
                 show_reply(m)
     if prompt := st.chat_input("Describe your issue"):
         conversation_id = st.session_state.conversation_id
         st.session_state.messages.append({"role": "user", "text": prompt})
-        with st.spinner("Working on it..."):
-            try:
-                r = run_turn(conversation_id, email, prompt)
-            except Exception as e:  # the graph degrades on its own; this is the last resort
-                st.session_state.messages.pop()
-                st.error(f"Sorry, something went wrong ({type(e).__name__}). Please try again.")
-                return
+        with st.chat_message("user"):  # visible at once, while the agent works
+            st.markdown(citations.escape(prompt))
+        with st.chat_message("assistant"):
+            with st.status("Checking your account…") as progress:
+                try:
+                    r = run_turn(conversation_id, email, prompt,
+                                 on_step=lambda node: progress.update(label=NEXT_STEP.get(node, "Working on it…")))
+                except Exception as e:  # the graph degrades on its own; this is the last resort
+                    st.session_state.messages.pop()
+                    progress.update(label="Something went wrong", state="error")
+                    st.error(f"Sorry, something went wrong ({type(e).__name__}). Please try again.")
+                    return
+                progress.update(label="Done", state="complete")
         st.session_state.messages.append(
             {"role": "assistant", "result": r, "steps": turn_steps(conversation_id, r.turn)}
         )
@@ -130,6 +171,7 @@ def approvals_tab() -> None:
                         f"{a['created_at'][:19].replace('T', ' ')} UTC{label}")
             st.caption(f"{a['id']} · requested by {p['requester_email']} in {a['conversation_id']} (turn {a['turn']})")
             st.text_area("Details (edit before approving if needed)", p["details"], key=f"details-{a['id']}")
+            st.caption("Visible to the customer once approved: they receive these details as the approval memo.")
             left, right = st.columns(2)
             left.button("Approve", key=f"approve-{a['id']}", type="primary", on_click=decide, args=(a, True),
                         width="stretch")

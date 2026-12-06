@@ -2,6 +2,7 @@
 
 import functools
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
@@ -42,14 +43,40 @@ def _graph(db_path: str):
     return build_graph(SqliteSaver(conn, serde=serde))
 
 
-def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnResult:
-    """Run one customer turn. The only entry point for chat, evals and answers.md (ADR-009)."""
+def _refs(s: TurnState) -> dict[str, st.SourceRef]:
+    """Title and sections of each source sent to resolution; the best-scoring hit's section first."""
+    if not s.knowledge:
+        return {}
+    best: dict[str, str] = {}
+    for h in sorted(s.knowledge.hits, key=lambda h: h.rerank_score, reverse=True):
+        best.setdefault(h.slug, h.section)
+    refs: dict[str, dict] = {}
+    for c in s.knowledge.excerpts:
+        r = refs.setdefault(c.slug, {"url": c.url, "title": c.text.split("\n", 1)[0].split(" > ")[0], "sections": []})
+        if c.section not in r["sections"]:
+            r["sections"].append(c.section)
+    for slug, r in refs.items():
+        if best.get(slug) in r["sections"]:
+            r["sections"].remove(best[slug])
+            r["sections"].insert(0, best[slug])
+    return {slug: st.SourceRef(**r) for slug, r in refs.items()}
+
+
+def run_turn(conversation_id: str, requester_email: str, message: str,
+             on_step: Callable[[str], None] | None = None) -> TurnResult:
+    """Run one customer turn. The only entry point for chat, evals and answers.md (ADR-009).
+    on_step(node) is called as each agent finishes, so the UI can show progress live."""
     message = guardrails.redact(message)  # before the checkpointer stores it (ADR-010)
     graph = _graph(str(config.DB_PATH))
-    state = graph.invoke(
-        {"conversation_id": conversation_id, "requester_email": requester_email, "message": message},
-        {"configurable": {"thread_id": conversation_id}},
-    )
+    inputs = {"conversation_id": conversation_id, "requester_email": requester_email, "message": message}
+    cfg = {"configurable": {"thread_id": conversation_id}}
+    if on_step is None:
+        state = graph.invoke(inputs, cfg)
+    else:
+        for update in graph.stream(inputs, cfg, stream_mode="updates"):
+            for node in update:
+                on_step(node)
+        state = graph.get_state(cfg).values
     s = TurnState.model_validate(state)
     return TurnResult(
         conversation_id=conversation_id, turn=s.turn, reply=s.resolution.reply,
@@ -57,5 +84,5 @@ def run_turn(conversation_id: str, requester_email: str, message: str) -> TurnRe
         customer_id=s.identity.customer_id if s.identity else None,
         tier=s.identity.tier if s.identity else None, errors=s.errors, flags=s.flags,
         approval_id=s.approval_id, ticket_id=s.ticket_id, diagnostics=s.diagnostics,
-        sources={c.slug: c.url for c in s.knowledge.excerpts} if s.knowledge else {},
+        sources={c.slug: c.url for c in s.knowledge.excerpts} if s.knowledge else {}, refs=_refs(s),
     )

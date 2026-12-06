@@ -120,7 +120,8 @@ One SQLite file holds everything ([ADR-007](adr/007-storage.md)):
 | `traces` | one row per agent step, tool call, retrieval, LLM call, reply and reviewer decision | permanent |
 
 A reviewer's decision resumes the approval graph from its checkpoint, so it works after a server restart
-(`test_decision_after_restart_resumes_the_graph`). Agent tickets and approvals are stamped with the data's frozen time
+(`test_decision_after_restart_resumes_the_graph`). Each turn, resolution also reads this conversation's requests and
+their status, so the customer is told the outcome (`test_the_next_turn_knows_the_approval_outcome`). Agent tickets and approvals are stamped with the data's frozen time
 (`config.NOW`); traces keep the wall clock ([ADR-012](adr/012-ops-report.md)).
 
 How earlier turns are used ([ADR-013](adr/013-conversation-memory.md)): resolution receives the last six messages as

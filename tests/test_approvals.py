@@ -48,3 +48,15 @@ def test_execute_requires_approval_and_decisions_are_final():
     approvals.decide(a, "rejected", reviewer="r")
     with pytest.raises(ValueError, match="not pending"):
         approvals.decide(a, "approved", reviewer="r")
+
+
+def test_customer_view_by_status():
+    pending = approvals.get(_file())
+    assert approvals.customer_view(pending) == {"approval_id": pending["id"], "kind": "credit", "status": "pending"}
+    edited = approvals.decide(_file(), "edited", reviewer="r", payload={"details": "Approved: $600 credit memo"})
+    assert approvals.customer_view(edited) | {} == {"approval_id": edited["id"], "kind": "credit", "status": "approved",
+                                                   "details": "Approved: $600 credit memo"}
+    rejected = approvals.decide(_file(), "rejected", reviewer="r", note="no qualifying outage")
+    assert approvals.customer_view(rejected)["reviewer_note"] == "no qualifying outage"
+    assert "details" not in approvals.customer_view(rejected)
+    assert [a["id"] for a in approvals.for_conversation("c1")] == [pending["id"], edited["id"], rejected["id"]]
