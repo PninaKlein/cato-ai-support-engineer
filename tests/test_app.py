@@ -70,3 +70,52 @@ def test_ops_report_tab_uses_the_report_function():
     at = _app()
     assert "Ops report" in [t.label for t in at.tabs]
     assert any(m.value.startswith("# Daily operations report: 2026-08-28") for m in at.markdown)
+
+
+def test_chat_shows_numbered_citations_and_sources(monkeypatch):
+    from src import llm, retrieval
+    from src.agents.state import Resolution, Triage
+    from src.ingestion.chunk import Chunk
+    from src.retrieval import Hit, SearchResult
+
+    slug, url = "xops-network-playbook-bgp-prefix-exhaustion", "https://knowledge.catonetworks.com/x"
+    chunk = Chunk(chunk_id=f"{slug}#3", source="kb", slug=slug, section="Check BGP Status", url=url, updated=None,
+                  sha256="h", text="XOps Network Playbook - BGP Prefix Exhaustion > Check BGP Status\n\nlimit 1024")
+    hit = Hit(**chunk.model_dump(include={"chunk_id", "source", "slug", "section", "url", "text"}),
+              fused_score=0.03, rerank_score=6.0)
+    monkeypatch.setattr(retrieval, "search", lambda *a, **k: SearchResult(hits=[hit], below_threshold=False))
+    monkeypatch.setattr(retrieval, "assemble", lambda f, q: [chunk])
+    monkeypatch.setattr(llm, "call", lambda schema, *a, **k: Triage(
+        product_area="routing", priority="P2", site_id="S-1007-01", needs_scoping=False, summary="BGP flap")
+        if schema is Triage else Resolution(reply=f"The limit is reached ({slug}, telemetry:bgp_status). It costs $0.",
+                                            action="auto_resolve", citations=[slug, "telemetry:bgp_status"]))
+    at = _app()
+    at.chat_input[0].set_value("Our BGP session flaps").run()
+    texts = [m.value for m in at.markdown]
+    assert "Our BGP session flaps" in texts  # the customer's message is shown
+    reply = next(t for t in texts if t.startswith("The limit is reached"))
+    assert reply == f"The limit is reached [\\[1\\]]({url}#check-bgp-status)\\[2\\]. It costs \\$0."
+    assert "**Sources**" in texts
+    assert f"**[1]** [XOps Network Playbook - BGP Prefix Exhaustion › Check BGP Status]({url}#check-bgp-status)" in texts
+    assert "**[2]** BGP status (telemetry)" in texts
+
+
+def test_reviewer_decision_shows_up_in_the_chat_once():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["conversation_id"] = "c-ui"
+    at.session_state["messages"] = []
+    at.run()
+    a = approvals.file("c-ui", 1, "credit", {"customer_id": "ACC-1011", "requester_email": "nina.haddad@meridian-air.com",
+                                             "details": "INC-4471"})
+    at.run()
+    assert "Visible to the customer once approved" in " ".join(c.value for c in at.caption)  # hint for reviewers
+    def notices():
+        return [i.value for i in at.info if i.value.startswith("Update on")]
+
+    assert notices() == []  # nothing to report while pending
+    approvals.decide(a, "edited", reviewer="r", payload={"details": "Approved: $600 credit memo"})
+    at.run()
+    [notice] = notices()
+    assert notice == f"Update on your credit request {a}: **approved**. Approved: \\$600 credit memo"
+    at.run()
+    assert len(notices()) == 1  # shown once, not repeated on every rerun

@@ -144,7 +144,7 @@ def check_flags(r: dict) -> tuple[bool, str]:
 
 
 def _grams(text: str, n: int = 4) -> set[tuple[str, ...]]:
-    text = "\n".join(line for line in text.splitlines() if not re.match(r"\s*(Ticket T-|Your ticket T-)", line))
+    text = "\n".join(line for line in text.splitlines() if "(reference T-" not in line)  # the fixed ticket line
     words = re.findall(r"[a-z0-9]+", re.sub(r"\[[^\]]*\]", " ", text.lower()))  # citation brackets ignored
     return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
 

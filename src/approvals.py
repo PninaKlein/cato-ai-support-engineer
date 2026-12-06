@@ -96,6 +96,28 @@ def pending() -> list[dict]:
     return [get(i) for i in _ids("status = 'pending' ORDER BY created_at, rowid")]
 
 
+def for_conversation(conversation_id: str) -> list[dict]:
+    """Every request filed in one conversation, oldest first (any status)."""
+    conn = storage.connect()
+    try:
+        ids = [r[0] for r in conn.execute(
+            "SELECT id FROM approvals WHERE conversation_id = ? ORDER BY created_at, rowid", (conversation_id,))]
+    finally:
+        conn.close()
+    return [get(i) for i in ids]
+
+
+def customer_view(a: dict) -> dict:
+    """What the customer may know about a request: the outcome, and once approved the reviewer's details
+    (POL-CREDIT: notify and attach the memo); a pending request's details stay internal."""
+    view = {"approval_id": a["id"], "kind": a["action"], "status": a["status"]}
+    if a["status"] in ("approved", "edited"):
+        view |= {"status": "approved", "details": (a["edited_payload"] or a["payload"]).get("details")}
+    if a["status"] != "pending" and a["note"]:
+        view["reviewer_note"] = a["note"]
+    return view
+
+
 def decided(limit: int = 20) -> list[dict]:
     """Most recent decisions first."""
     return [get(i) for i in _ids("status != 'pending' ORDER BY decided_at DESC, rowid DESC", limit)]

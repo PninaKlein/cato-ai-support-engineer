@@ -40,7 +40,9 @@ To start with no conversations, approvals or tickets, delete `var/cato.sqlite` w
 - **Reviewer decisions:** the Approvals tab lists pending requests with kind, account, details and an **unverified**
   label for MFA requests from someone who is not the registered admin. Edit the details if needed, then Approve or
   Reject. Unverified MFA resets should only be approved after confirming with the registered admin through a
-  separate channel (POL-IDV). Execution is simulated; the decision is stored and traced.
+  separate channel (POL-IDV). Execution is simulated; the decision is stored and traced. **The details of an approved
+  request are sent to the customer as the approval memo**: the chat shows a notice, and the agent reports the outcome
+  on the next turn; a rejection's note is shared as the reason.
 - **Tickets:** the Tickets tab lists open escalation tickets with queue, severity and evidence. Tickets are created
   and moved between queues by code; there is no close action in the UI.
 - **Daily ops report:** `python -m src.ops_report` writes `reports/ops-<date>.md` as of `config.NOW`; the Ops report

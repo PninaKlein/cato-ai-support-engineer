@@ -103,7 +103,7 @@ contracts, justified orchestration, behaviour under partial failure) that:
   traces, with LLM fallback reason); Approvals tab with approve / reject / edit (original and edited payloads kept).
   Site now resolved by rule across turns (ADR-003). SC-01 (2 turns) and an edited SC-03 approval pass via AppTest
   with live LLMs; not yet clicked through in a browser. 121 offline tests.
-- [ ] Notify the customer in chat when an approval is decided
+- [x] Notify the customer in chat when an approval is decided (feat/ui-polish)
 
 **Day 3-5 (Dec 3-5)**
 - [x] Scenario evals (ADR-011, PR #11): `eval/scenario_eval.py` replays the 12 scenarios x 3 runs; code checks for
@@ -141,6 +141,12 @@ contracts, justified orchestration, behaviour under partial failure) that:
   misses (queries from the final eval's traces, in eval/retrieval_cases.json); found and fixed a pinning bug (POL-CRED
   trimmed when it was already a search hit); conversation-restart test. Proposed fixes not implemented: finding->playbook
   mapping, IPsec encryption-mismatch finding, higher score for finding hits, following policy cross-references.
+- [x] UI polish (feat/ui-polish): numbered citation markers linking to the KB section anchor, numbered sources list
+  with titles; customer message shown at once; live progress line (run_turn on_step); `.streamlit/config.toml`
+  (no first-run email prompt). Approval outcome reaches the conversation (context + one-time chat notice; no-amount
+  rule on every pending turn); reviewer hint that approved details are customer-facing.
+  Ticket line reworded for customers ("I've passed this to our support team (reference T-…)…"); tickets opened
+  by a guardrail flag stay internal.
 - [ ] Later, if time: simulated customer picks the next follow-up by its `if_agent` condition (small LLM
   classifier on Groq, ~1 call per turn), ending the scenario when none applies; keep fixed order as a flag.
 - [x] CI (ci/setup, rebased): offline tests on Python 3.12; Docker build + tests in the image + retrieval metrics with

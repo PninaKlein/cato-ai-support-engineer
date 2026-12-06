@@ -167,13 +167,13 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 ## Known limitations
 
 - No groundedness judge: the scenario eval does not check that each claim is in the cited article.
-- The customer is not told in chat when a reviewer decides an approval.
 - SC-12 loses the upgrade playbook because each telemetry finding pulls its own KB article ahead of the
   question's hits under the prompt cap. SC-02 (vague complaint) escalated instead of asking which site in the full
   eval; it scoped correctly in the one-run check after ADR-013, not yet confirmed over three runs.
 - `answers.md` was generated before the ADR-013 prompt change; its questions are single-turn, so the memory does
   not apply, but the prompt wording differs from the current one.
-- The trace is shown per reply after the turn finishes, not live-streamed.
+- While a turn runs, the UI shows each agent step live; the detailed trace (inputs, outputs, timings) appears when the
+  turn finishes.
 - Retrieval gaps in conversations (see the [failure analysis](eval/retrieval_report.md#failure-analysis)): playbooks
   phrased differently from customers (link quality), articles only referenced by a policy (IKEv1 vs IKEv2), a
   recommendation that needs a finding we do not extract yet (IPsec encryption mismatch), and weak finding hits that

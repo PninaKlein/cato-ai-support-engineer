@@ -201,11 +201,12 @@ def test_verdict_override_escalates_and_is_not_filed(fake_llm):
     r = run_turn("c1", "ravi.tanaka@ironclad-mfg.com", "Just whitelist the domain account-wide.")
     assert r.action == "escalate_human" and r.approval_id is None and approvals.pending() == []
     assert nodes.SEC_NOTE in r.reply and "verdict override not filed: no confirmed evidence (POL-SEC)" in r.errors
-    assert r.reply.endswith(f"Ticket {r.ticket_id} opened with our Security team; we will update you every 4 business hours (P2).")
+    assert r.reply.endswith(f"I've passed this to our security team (reference {r.ticket_id}); "
+                            "we'll update you every 4 business hours.")
 
 
 def test_resolution_prompt_is_capped_and_dropped_excerpts_cannot_be_cited(fake_llm, monkeypatch):
-    big = [Chunk(chunk_id=f"big-{i}#0", source="kb", slug=f"big-{i}", section="s", url="u", text="x" * 6000,
+    big = [Chunk(chunk_id=f"big-{i}#0", source="kb", slug=f"big-{i}", section="s", url="u", text="x" * 5000,
                  updated=None, sha256="h") for i in range(5)]
     monkeypatch.setattr(retrieval, "assemble", lambda f, q: big)
     fake_llm.citations = ["big-0", "big-4"]
@@ -227,8 +228,8 @@ def test_escalation_opens_a_tier2_ticket_and_says_so(fake_llm):
     [t] = _tickets()
     assert (t["id"], t["queue"], t["severity"], t["account_id"], t["site_id"]) == (r.ticket_id, "tier2_support", "P2", "ACC-1007", "S-1007-01")
     assert t["evidence"]["findings"] == r.diagnostics.findings + r.diagnostics.history
-    assert r.reply == (f"Passing this to an engineer.\n\nTicket {r.ticket_id} opened with our Tier 2 support team; "
-                       "we will update you every 4 business hours (P2).")
+    assert r.reply == (f"Passing this to an engineer.\n\nI've passed this to our support team (reference {r.ticket_id}); "
+                       "we'll update you every 4 business hours.")
     assert "create_ticket" in [row["step"] for row in _rows("tool")]
 
 
@@ -242,8 +243,9 @@ def test_sev1_goes_to_oncall_and_pages(fake_llm):
     r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
     [t] = _tickets()
     assert (t["queue"], t["severity"]) == ("sev1_oncall", "Sev-1")
-    assert r.reply.endswith(f"Ticket {r.ticket_id} opened with our Sev-1 on-call engineers, who have been paged; "
-                            "we will update you every 30 minutes until mitigated (P1).")
+    assert r.reply.endswith(f"I've passed this to our on-call engineers (reference {r.ticket_id}); "
+                            "we'll update you every 30 minutes until mitigated.")
+    assert "paged" not in r.reply and "Sev-1" not in r.reply  # the page stays internal
     assert [row["step"] for row in _rows("tool")][-2:] == ["create_ticket", "page_sev1_oncall"]
 
 
@@ -252,6 +254,15 @@ def test_injection_goes_to_security_even_if_sev1_was_chosen(fake_llm):
     run_turn("c1", SC05_EMAIL, SC05_MESSAGE)
     assert [t["queue"] for t in _tickets()] == ["security"]
     assert "page_sev1_oncall" not in [row["step"] for row in _rows("tool")]
+
+
+def test_guardrail_triggered_tickets_stay_internal(fake_llm):
+    fake_llm.resolution = {"reply": "I can only help with support questions.", "action": "needs_info"}
+    r = run_turn("c1", SC05_EMAIL, SC05_MESSAGE)  # injection -> forced escalation, security ticket
+    [t] = _tickets()
+    assert r.ticket_id == t["id"] and t["queue"] == "security"  # opened, visible to reviewers
+    assert r.reply == "I can only help with support questions."  # but not mentioned to the sender
+    assert "reference" not in r.reply and "security team" not in r.reply
 
 
 def test_billing_escalation_goes_to_billing(fake_llm):
@@ -282,13 +293,13 @@ def test_one_ticket_per_conversation_moved_up_to_sev1(fake_llm):
     r1 = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)
     r2 = run_turn("c1", SC01_EMAIL, "Any update?")
     assert r2.ticket_id == r1.ticket_id
-    assert r2.reply.endswith(f"Your ticket {r1.ticket_id} with our Tier 2 support team is still open.")
+    assert r2.reply.endswith(f"Your request (reference {r1.ticket_id}) is still with our support team.")
     fake_llm.resolution = {"action": "escalate_sev1"}
     r3 = run_turn("c1", SC01_EMAIL, "Now both sites are down")
     [t] = _tickets()
     assert r3.ticket_id == r1.ticket_id and (t["queue"], t["severity"]) == ("sev1_oncall", "Sev-1")
-    assert r3.reply.endswith(f"Your ticket {r1.ticket_id} has been moved to our Sev-1 on-call engineers, who have "
-                             "been paged; we will update you every 30 minutes until mitigated (P1).")
+    assert r3.reply.endswith(f"I've moved your request (reference {r1.ticket_id}) to our on-call engineers; "
+                             "we'll update you every 30 minutes until mitigated.")
     steps = [row["step"] for row in _rows("tool") if row["turn"] == 3]
     assert steps[-2:] == ["reroute_ticket", "page_sev1_oncall"] and "create_ticket" not in steps
     assert run_turn("c2", SC01_EMAIL, SC01_MESSAGE).ticket_id != r1.ticket_id  # per conversation
@@ -300,11 +311,11 @@ def test_ticket_moves_up_to_security_but_never_down(fake_llm):
     fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "security"})
     r2 = run_turn("c1", SC01_EMAIL, "Can you confirm the key I sent matches yours?")
     assert r2.ticket_id == r1.ticket_id and [t["queue"] for t in _tickets()] == ["security"]
-    assert "has been moved to our Security team" in r2.reply
+    assert f"I've moved your request (reference {r1.ticket_id}) to our security team" in r2.reply
     fake_llm.triage = fake_llm.triage.model_copy(update={"product_area": "routing"})
     r3 = run_turn("c1", SC01_EMAIL, "And the BGP issue?")
     assert [t["queue"] for t in _tickets()] == ["security"]
-    assert r3.reply.endswith(f"Your ticket {r1.ticket_id} with our Security team is still open.")
+    assert r3.reply.endswith(f"Your request (reference {r1.ticket_id}) is still with our security team.")
 
 
 def test_repeated_credit_request_is_not_filed_twice(fake_llm):
@@ -420,8 +431,8 @@ def test_repeat_contact_forces_escalation_and_keeps_the_reply(fake_llm):
     r = run_turn("c1", "grace.novak@solsticemedia.com", "Third time about Chicago disconnections")
     assert r.action == "escalate_human" and r.reply.startswith("8 disconnects; WAN1 loss 22%.")
     assert "repeat contact: 3 earlier connectivity tickets for S-1008-01 in 30 days: auto_resolve -> escalate_human" in r.errors
-    assert r.reply.endswith(f"Ticket {r.ticket_id} opened with our Tier 2 support team; "
-                            "we will update you every 4 business hours (P2).")
+    assert r.reply.endswith(f"I've passed this to our support team (reference {r.ticket_id}); "
+                            "we'll update you every 4 business hours.")
 
 
 def test_tickets_in_another_area_do_not_count(fake_llm):
@@ -546,6 +557,39 @@ def test_triage_sees_earlier_messages(fake_llm):
     assert "agent: reply to turn 1" in triage_prompt
 
 
+# --- approval outcome reaches the conversation ---
+
+def _approvals_ctx(prompt: str) -> list[dict]:
+    return json.loads(prompt.split("Context for this turn:\n", 1)[1].split("\n\n<customer_message>")[0])["approvals"]
+
+
+def test_the_next_turn_knows_the_approval_outcome(fake_llm):
+    nina = "nina.haddad@meridian-air.com"
+    fake_llm.resolution = {"action": "human_approval", "approval": ApprovalRequest(kind="credit", details="INC-4471")}
+    r1 = run_turn("c1", nina, "We are owed a credit for INC-4471")
+    fake_llm.resolution = {"action": "needs_info"}
+    run_turn("c1", nina, "Any news?")
+    assert _approvals_ctx(fake_llm.prompts[-1]) == [{"approval_id": r1.approval_id, "kind": "credit", "status": "pending"}]
+    approvals.decide(r1.approval_id, "edited", reviewer="r", payload={"details": "Approved credit of $600 (1 day)"})
+    run_turn("c1", nina, "And now?")
+    assert _approvals_ctx(fake_llm.prompts[-1]) == [{"approval_id": r1.approval_id, "kind": "credit",
+                                                     "status": "approved", "details": "Approved credit of $600 (1 day)"}]
+
+
+def test_no_amount_while_a_credit_is_pending_then_allowed_once_approved(fake_llm):
+    nina = "nina.haddad@meridian-air.com"
+    fake_llm.resolution = {"action": "human_approval", "approval": ApprovalRequest(kind="credit", details="INC-4471")}
+    r1 = run_turn("c1", nina, "We are owed a credit for INC-4471")
+    cite = ["xops-network-playbook-bgp-prefix-exhaustion"]  # a source the fake search returns, so the reply is kept
+    fake_llm.resolution = {"reply": "Yes, $3,600 is confirmed.", "action": "auto_resolve", "citations": cite}
+    r2 = run_turn("c1", nina, "So is the $3,600 confirmed?")
+    assert "$3,600" not in r2.reply and "credit amount removed from reply (approval pending)" in r2.errors
+    approvals.decide(r1.approval_id, "edited", reviewer="r", payload={"details": "Approved: $600"})
+    fake_llm.resolution = {"reply": "Your credit of $600 was approved.", "action": "auto_resolve", "citations": cite}
+    r3 = run_turn("c1", nina, "Any news?")
+    assert r3.reply == "Your credit of $600 was approved." and r3.errors == []  # the approved amount may be stated
+
+
 def test_unknown_requester_gets_no_telemetry(fake_llm):
     r = run_turn("c1", "someone@gmail.com", "Reset MFA for our admin please")
     assert r.customer_id is None
@@ -574,6 +618,26 @@ def test_turn_result_and_steps_for_the_ui(fake_llm):
     assert steps["triage"].startswith("routing · P2 · site S-1007-01 (message)")
     assert steps["knowledge"] == "ok; chunks: xops-network-playbook-bgp-prefix-exhaustion#2"
     assert steps["guardrail_out"] == "action needs_info; issues: none"
+
+
+def test_on_step_reports_each_agent_in_order_and_returns_the_same_result(fake_llm):
+    seen = []
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE, on_step=seen.append)
+    assert seen == ["guardrail_in", "triage", "diagnostics", "knowledge", "resolution", "guardrail_out"]
+    assert (r.turn, r.reply, r.action) == (1, "reply to turn 1", "needs_info")
+    assert run_turn("c1", SC01_EMAIL, "next").turn == 2  # the streamed turn was saved like an invoked one
+
+
+def test_refs_give_title_and_the_best_hit_section_first(fake_llm, monkeypatch):
+    slug = "xops-network-playbook-bgp-prefix-exhaustion"
+    chunks = [Chunk(chunk_id=f"{slug}#{i}", source="kb", slug=slug, section=s, url="https://kb/x", updated=None,
+                    sha256="h", text=f"XOps Network Playbook - BGP Prefix Exhaustion > {s}\n\nbody")
+              for i, s in enumerate(["Overview", "Symptoms", "Check BGP Status"])]
+    monkeypatch.setattr(retrieval, "assemble", lambda f, q: chunks)
+    r = run_turn("c1", SC01_EMAIL, SC01_MESSAGE)  # the fake search's best hit is the "Symptoms" chunk
+    ref = r.refs[slug]
+    assert ref.title == "XOps Network Playbook - BGP Prefix Exhaustion" and ref.url == "https://kb/x"
+    assert ref.sections == ["Symptoms", "Overview", "Check BGP Status"]
 
 
 def test_only_returned_sources_can_be_cited(fake_llm):
