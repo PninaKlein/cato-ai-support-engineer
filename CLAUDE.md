@@ -3,8 +3,7 @@
 Conversational AI support engineer for Cato Networks: chat UI + LangGraph multi-agent backend,
 grounded in the public Cato KB (crawled by us), internal policies, and synthetic telemetry.
 The full brief is in docs/brief/ (not committed). Data bundle is in data/ (see data/README.md).
-**Read docs/PROJECT_CONTEXT.md first**: task summary, plan, status and decisions. Update its Status/Decisions
-sections when you finish a step.
+Start with README.md (deliverables, quick start, results) and docs/ARCHITECTURE.md; design decisions are in docs/adr/.
 
 ## Working agreement (read first)
 - **Design decisions live in docs/adr/. They are the source of truth.** Implement what the ADRs say.

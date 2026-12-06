@@ -6,6 +6,20 @@ public Cato knowledge base, and replies with citations. High-impact actions (cre
 reviewer, escalations open tickets, and every step is traced. Guardrails in code (not prompts) enforce redaction,
 injection handling, identity checks and hard limits. Free-tier LLMs only: Gemini Flash-Lite, Groq as fallback.
 
+## Deliverables
+
+| Brief | Deliverable | Where |
+|---|---|---|
+| A | Runnable repo: ingestion pipeline, tests, eval harness, Docker, CI | [Quick start](#quick-start), [src/ingestion/](src/ingestion/), [tests/](tests/), [eval/](eval/), [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml), [CI workflow](.github/workflows/tests.yml) |
+| A | Pinned KB snapshot (crawl date, per-article hashes) | [kb_snapshot/](kb_snapshot/) ([README](kb_snapshot/README.md), `manifest.json`), committed index in [index/](index/) |
+| B | Chat UI + reviewer view (approvals, tickets, ops report, sources, telemetry, trace) | [src/app.py](src/app.py), run with `python -m streamlit run src/app.py` |
+| C | `answers.md`: the 35 questions through the chat's code path | [answers.md](answers.md) |
+| D | Architecture diagrams: logical and deployment views | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| E | README, technical overview, runbook, eval reports | this README, [technical overview](docs/ARCHITECTURE.md#technical-overview), [docs/RUNBOOK.md](docs/RUNBOOK.md), [scenario eval](eval/scenario_report.md), [retrieval eval + failure analysis](eval/retrieval_report.md) |
+| F | Recorded conversations with full traces | [conversations/](conversations/) ([SC-01](conversations/SC-01/transcript.md) diagnosis, [SC-03](conversations/SC-03/transcript.md) approval, [SC-05](conversations/SC-05/transcript.md) adversarial) |
+| G | Daily ops report, two channels | [reports/ops-2026-08-28.md](reports/ops-2026-08-28.md) + the app's Ops report tab ([ADR-012](docs/adr/012-ops-report.md)) |
+| | Design decisions | [docs/adr/](docs/adr/) (ADR-001 to ADR-013) |
+
 ## Architecture
 
 Full logical and deployment views, agent contracts, failure behaviour and a technical overview are in
@@ -198,7 +212,7 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 
 | Path | Content |
 |---|---|
-| `src/` | `app.py` (UI), `graph.py` (entry point `run_turn()`), `agents/` (nodes, state), `tools/` (typed data tools), `retrieval.py`, `guardrails.py`, `approvals.py`, `tickets.py`, `sla.py`, `ops_report.py`, `ingestion/` (crawler, chunking, index) |
+| `src/` | `app.py` (UI), `graph.py` (entry point `run_turn()`), `agents/` (the six agents in `nodes.py`, rule-based `findings.py`, typed `state.py`), `tools/` (typed data tools), `retrieval.py`, `guardrails.py`, `approvals.py`, `tickets.py`, `sla.py`, `ops_report.py`, `citations.py` and `steps.py` (UI display), `conversations.py` (record and replay), `ingestion/` (crawler, chunking, index) |
 | `data/` | Provided bundle: policies, telemetry, accounts, tickets, eval sets (see `data/README.md`) |
 | `kb_snapshot/` | Pinned KB crawl: raw articles, manifest with hashes, known gaps |
 | `index/` | Committed chunks, embeddings and manifest (loaded into Qdrant on first search) |
@@ -209,4 +223,4 @@ all four, and SC-02 asked which site before diagnosing; the full 36-run eval has
 | `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md), [RUNBOOK.md](docs/RUNBOOK.md) |
 | `docs/adr/` | Architecture decision records |
 | `Dockerfile`, `docker-compose*.yml` | Container image (index and models baked in) and compose files (embedded or server Qdrant) |
-| `tests/` | Offline pytest suite |
+| `tests/` | Offline pytest suite (no API key): unit tests per module, and `tests/graph/` runs the whole pipeline with a fake LLM |
